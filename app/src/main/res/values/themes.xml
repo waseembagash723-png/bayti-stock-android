@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.BaytiStock" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">#0A5C3B</item>
+    </style>
+</resources>

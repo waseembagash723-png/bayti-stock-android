@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Bold house outline in crisp white shifting to warm gold on right roof -->
+    <path
+        android:pathData="M54,28 L27,50 L33,50 L33,73 C33,75.2 34.8,77 37,77 L71,77 C73.2,77 75,75.2 75,73 L75,62 L68,62 L68,70 L40,70 L40,48 L54,36.6 L68,48 L68,49 L75,49 L75,50 L81,50 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="28"
+                android:startY="30"
+                android:endX="80"
+                android:endY="74"
+                android:type="linear">
+                <item android:color="#FFFFFF" android:offset="0.0" />
+                <item android:color="#FFF8E1" android:offset="0.65" />
+                <item android:color="#F4C95D" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Four golden window panes centered in house -->
+    <path android:fillColor="#F4C95D" android:pathData="M45,51 h6 v6 h-6 z" />
+    <path android:fillColor="#F4C95D" android:pathData="M53,51 h6 v6 h-6 z" />
+    <path android:fillColor="#F4C95D" android:pathData="M45,59 h6 v6 h-6 z" />
+    <path android:fillColor="#F4C95D" android:pathData="M53,59 h6 v6 h-6 z" />
+    <!-- Fresh vibrant leaf accent on bottom-left -->
+    <path android:fillColor="#6EDB5E" android:pathData="M24,62 C24,72 32,78 42,77 C41,67 34,61 24,62 Z" />
+    <path android:fillColor="#34A853" android:pathData="M26,64 C32,68 37,72 41,76 C35,75 29,71 26,64 Z" />
+    <!-- Bold gold-to-mint inventory checkmark on bottom-right -->
+    <path android:pathData="M59,62 L66.5,69.5 L83,52 L87,56 L66.5,77.5 L55,66 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="56"
+                android:startY="64"
+                android:endX="86"
+                android:endY="52"
+                android:type="linear">
+                <item android:color="#F4C95D" android:offset="0.0" />
+                <item android:color="#8BE85E" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

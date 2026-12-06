@@ -1,0 +1,273 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile & Settings",
+      "description": "Private per-user profile, language, theme, currency, and active household reference.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "email": { "type": "string", "format": "email", "description": "Private user email address." },
+        "activeHouseholdId": { "type": "string", "description": "Currently selected household document ID." },
+        "language": { "type": "string", "enum": ["ar", "en"], "description": "Preferred UI language." },
+        "themeMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"], "description": "Preferred theme mode." },
+        "currency": { "type": "string", "description": "ISO currency code." },
+        "defaultSafetyDays": { "type": "integer", "description": "Default safety margin in days." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "activeHouseholdId", "language", "themeMode", "currency", "defaultSafetyDays", "createdAt", "updatedAt"]
+    },
+    "InviteCode": {
+      "title": "Household Invite Code",
+      "description": "Exact-match invite lookup mapping a secret code to a household without exposing PII.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string", "description": "Target household document ID." },
+        "ownerId": { "type": "string", "description": "Household owner UID." },
+        "householdName": { "type": "string", "description": "Display name of the household." },
+        "active": { "type": "boolean", "description": "Whether the invite code is currently usable." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["householdId", "ownerId", "householdName", "active", "createdAt", "updatedAt"]
+    },
+    "Household": {
+      "title": "Household",
+      "description": "Shared family inventory container.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "name": { "type": "string", "description": "Household name." },
+        "inviteCode": { "type": "string", "description": "Shareable invite code." },
+        "memberUids": { "type": "array", "description": "Bounded list (max 25) of authorized member UIDs." },
+        "currency": { "type": "string", "description": "Household currency code." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["ownerId", "name", "inviteCode", "memberUids", "currency", "createdAt", "updatedAt"]
+    },
+    "HouseholdMember": {
+      "title": "Household Member",
+      "description": "Member record with role inside a household.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string" },
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["OWNER", "ADMIN", "MEMBER", "GUEST"] },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "userId", "displayName", "role", "memberUids", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Inventory Product",
+      "description": "Household product tracked with quantity, measurement unit, package info, and consumption settings.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string" },
+        "nameAr": { "type": "string" },
+        "nameEn": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "unitCode": { "type": "string" },
+        "currentQuantity": { "type": "number" },
+        "defaultLocationId": { "type": "string" },
+        "packageCount": { "type": "integer" },
+        "defaultPackageSize": { "type": "number" },
+        "estimatedDailyRate": { "type": "number" },
+        "safetyMarginDays": { "type": "integer" },
+        "consumptionMode": { "type": "string", "enum": ["AUTO_HISTORY", "ESTIMATED", "MANUAL"] },
+        "historyPeriodDays": { "type": "integer" },
+        "avgPurchasePrice": { "type": "number" },
+        "lastPurchasePrice": { "type": "number" },
+        "currency": { "type": "string" },
+        "barcode": { "type": "string" },
+        "brand": { "type": "string" },
+        "notes": { "type": "string" },
+        "nearestExpirationMs": { "type": "integer" },
+        "lastUsedEpochMs": { "type": "integer" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "nameAr", "nameEn", "categoryId", "unitCode", "currentQuantity", "defaultLocationId", "packageCount", "defaultPackageSize", "estimatedDailyRate", "safetyMarginDays", "consumptionMode", "historyPeriodDays", "avgPurchasePrice", "lastPurchasePrice", "currency", "lastUsedEpochMs", "memberUids", "createdAt", "updatedAt"]
+    },
+    "ProductPackage": {
+      "title": "Product Package",
+      "description": "Individual bag, bottle, carton, or box instance tracked for partial consumption and opened/empty state.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string" },
+        "productId": { "type": "string" },
+        "label": { "type": "string" },
+        "totalQuantity": { "type": "number" },
+        "remainingQuantity": { "type": "number" },
+        "unitCode": { "type": "string" },
+        "locationId": { "type": "string" },
+        "state": { "type": "string", "enum": ["UNOPENED", "OPENED", "EMPTY"] },
+        "expirationEpochMs": { "type": "integer" },
+        "openedEpochMs": { "type": "integer" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "productId", "label", "totalQuantity", "remainingQuantity", "unitCode", "locationId", "state", "memberUids", "createdAt", "updatedAt"]
+    },
+    "ProductBatch": {
+      "title": "Product Batch",
+      "description": "Batch-level expiration and purchase price record.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string" },
+        "productId": { "type": "string" },
+        "initialQuantity": { "type": "number" },
+        "remainingQuantity": { "type": "number" },
+        "unitCode": { "type": "string" },
+        "locationId": { "type": "string" },
+        "purchaseEpochMs": { "type": "integer" },
+        "expirationEpochMs": { "type": "integer" },
+        "purchasePrice": { "type": "number" },
+        "status": { "type": "string", "enum": ["ACTIVE", "EMPTY", "EXPIRED", "WASTED"] },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "productId", "initialQuantity", "remainingQuantity", "unitCode", "locationId", "purchaseEpochMs", "purchasePrice", "status", "memberUids", "createdAt", "updatedAt"]
+    },
+    "InventoryTransaction": {
+      "title": "Inventory Transaction",
+      "description": "Immutable ledger entry recording add, purchase, consumption, location move, adjustment, or waste.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string" },
+        "productId": { "type": "string" },
+        "productNameAr": { "type": "string" },
+        "productNameEn": { "type": "string" },
+        "type": { "type": "string", "enum": ["ADD", "PURCHASE", "CONSUME", "MOVE", "ADJUST", "WASTE"] },
+        "quantity": { "type": "number" },
+        "unitCode": { "type": "string" },
+        "price": { "type": "number" },
+        "fromLocationId": { "type": "string" },
+        "toLocationId": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "note": { "type": "string" },
+        "timestampEpochMs": { "type": "integer" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "productId", "productNameAr", "productNameEn", "type", "quantity", "unitCode", "price", "actorUid", "actorName", "timestampEpochMs", "memberUids", "createdAt", "updatedAt"]
+    },
+    "ShoppingItem": {
+      "title": "Shopping Item",
+      "description": "Manual or smart-suggested household shopping list item.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string" },
+        "productId": { "type": "string" },
+        "nameAr": { "type": "string" },
+        "nameEn": { "type": "string" },
+        "quantity": { "type": "number" },
+        "unitCode": { "type": "string" },
+        "packageSize": { "type": "number" },
+        "estimatedPrice": { "type": "number" },
+        "actualPrice": { "type": "number" },
+        "status": { "type": "string", "enum": ["PENDING", "PURCHASED"] },
+        "autoSuggested": { "type": "boolean" },
+        "reasonAr": { "type": "string" },
+        "reasonEn": { "type": "string" },
+        "purchasedEpochMs": { "type": "integer" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "nameAr", "nameEn", "quantity", "unitCode", "packageSize", "estimatedPrice", "actualPrice", "status", "autoSuggested", "memberUids", "createdAt", "updatedAt"]
+    },
+    "HouseholdMeta": {
+      "title": "Custom Catalog Metadata",
+      "description": "User-created custom category, custom measurement unit, or custom storage location.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string" },
+        "kind": { "type": "string", "enum": ["CATEGORY", "UNIT", "LOCATION"] },
+        "code": { "type": "string" },
+        "nameAr": { "type": "string" },
+        "nameEn": { "type": "string" },
+        "symbolAr": { "type": "string" },
+        "symbolEn": { "type": "string" },
+        "dimension": { "type": "string" },
+        "toBaseFactor": { "type": "number" },
+        "iconKey": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "kind", "code", "nameAr", "nameEn", "memberUids", "createdAt", "updatedAt"]
+    },
+    "AssistantMessage": {
+      "title": "Assistant Conversation Message",
+      "description": "Persisted chat turn with the Bayti Stock smart inventory assistant.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string" },
+        "userId": { "type": "string" },
+        "fromUser": { "type": "boolean" },
+        "text": { "type": "string" },
+        "timestampEpochMs": { "type": "integer" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "userId", "fromUser", "text", "timestampEpochMs", "memberUids", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private owner-only user profile and preferences."
+    },
+    "/invite_codes/{code}": {
+      "schema": { "$ref": "#/entities/InviteCode" },
+      "description": "Single-document lookup for joining a household by secret invite code."
+    },
+    "/households/{householdId}": {
+      "schema": { "$ref": "#/entities/Household" },
+      "description": "Shared family household containers."
+    },
+    "/households/{householdId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/HouseholdMember" },
+      "description": "Members and roles inside a household."
+    },
+    "/households/{householdId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Household inventory products."
+    },
+    "/households/{householdId}/packages/{packageId}": {
+      "schema": { "$ref": "#/entities/ProductPackage" },
+      "description": "Individual product packages (unopened, opened, empty)."
+    },
+    "/households/{householdId}/batches/{batchId}": {
+      "schema": { "$ref": "#/entities/ProductBatch" },
+      "description": "Batch-level expiration tracking records."
+    },
+    "/households/{householdId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/InventoryTransaction" },
+      "description": "Historical add/purchase/consumption/move/waste transactions."
+    },
+    "/households/{householdId}/shopping/{itemId}": {
+      "schema": { "$ref": "#/entities/ShoppingItem" },
+      "description": "Smart shopping list items."
+    },
+    "/households/{householdId}/meta/{metaId}": {
+      "schema": { "$ref": "#/entities/HouseholdMeta" },
+      "description": "Custom categories, custom measurement units, and custom storage locations."
+    },
+    "/households/{householdId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/AssistantMessage" },
+      "description": "Smart inventory assistant conversation messages."
+    }
+  }
+}

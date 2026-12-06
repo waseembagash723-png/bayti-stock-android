@@ -1,0 +1,614 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMemberList(list) {
+      return list is list &&
+             list.size() >= 1 &&
+             list.size() <= 25 &&
+             list[0] is string &&
+             list[0].size() >= 1 &&
+             list[0].size() <= 128;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptInt(data, key) {
+      return !(key in data) || data[key] == null || data[key] is int;
+    }
+
+    function isOptNumber(data, key) {
+      return !(key in data) || data[key] == null || data[key] is number;
+    }
+
+    function householdExists(householdId) {
+      return exists(/databases/$(database)/documents/households/$(householdId));
+    }
+
+    function householdData(householdId) {
+      return get(/databases/$(database)/documents/households/$(householdId)).data;
+    }
+
+    function isHouseholdMemberDoc(data) {
+      return isSignedIn() && request.auth.uid in data.memberUids;
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() <= 120 &&
+             isOptString(data, 'email', 160) &&
+             data.activeHouseholdId is string && data.activeHouseholdId.size() >= 1 && data.activeHouseholdId.size() <= 128 &&
+             data.language in ['ar', 'en'] &&
+             data.themeMode in ['SYSTEM', 'LIGHT', 'DARK'] &&
+             data.currency is string && data.currency.size() >= 2 && data.currency.size() <= 8 &&
+             data.defaultSafetyDays is int && data.defaultSafetyDays >= 0 && data.defaultSafetyDays <= 365 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidInviteCode(data) {
+      return data.householdId is string && isValidId(data.householdId) &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.householdName is string && data.householdName.size() >= 1 && data.householdName.size() <= 120 &&
+             data.active is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidHousehold(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             data.inviteCode is string && data.inviteCode.size() >= 4 && data.inviteCode.size() <= 24 &&
+             data.inviteCode.matches('^[a-zA-Z0-9_\\-]+$') &&
+             isValidMemberList(data.memberUids) &&
+             data.ownerId in data.memberUids &&
+             data.currency is string && data.currency.size() >= 2 && data.currency.size() <= 8 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidHouseholdMember(data, householdId) {
+      return data.householdId == householdId &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() <= 120 &&
+             data.role in ['OWNER', 'ADMIN', 'MEMBER', 'GUEST'] &&
+             isValidMemberList(data.memberUids) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidProduct(data, householdId) {
+      return data.householdId == householdId &&
+             data.nameAr is string && data.nameAr.size() <= 160 &&
+             data.nameEn is string && data.nameEn.size() <= 160 &&
+             (data.nameAr.size() > 0 || data.nameEn.size() > 0) &&
+             data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 80 &&
+             data.unitCode is string && data.unitCode.size() >= 1 && data.unitCode.size() <= 40 &&
+             data.currentQuantity is number && data.currentQuantity >= 0 && data.currentQuantity <= 100000000 &&
+             data.defaultLocationId is string && data.defaultLocationId.size() >= 1 && data.defaultLocationId.size() <= 80 &&
+             data.packageCount is int && data.packageCount >= 0 && data.packageCount <= 100000 &&
+             data.defaultPackageSize is number && data.defaultPackageSize >= 0 && data.defaultPackageSize <= 10000000 &&
+             data.estimatedDailyRate is number && data.estimatedDailyRate >= 0 && data.estimatedDailyRate <= 10000000 &&
+             data.safetyMarginDays is int && data.safetyMarginDays >= 0 && data.safetyMarginDays <= 365 &&
+             data.consumptionMode in ['AUTO_HISTORY', 'ESTIMATED', 'MANUAL'] &&
+             data.historyPeriodDays in [7, 30, 90] &&
+             data.avgPurchasePrice is number && data.avgPurchasePrice >= 0 && data.avgPurchasePrice <= 1000000000 &&
+             data.lastPurchasePrice is number && data.lastPurchasePrice >= 0 && data.lastPurchasePrice <= 1000000000 &&
+             data.currency is string && data.currency.size() >= 2 && data.currency.size() <= 8 &&
+             isOptString(data, 'barcode', 64) &&
+             isOptString(data, 'brand', 120) &&
+             isOptString(data, 'notes', 500) &&
+             isOptInt(data, 'nearestExpirationMs') &&
+             data.lastUsedEpochMs is int && data.lastUsedEpochMs >= 0 &&
+             isValidMemberList(data.memberUids) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPackage(data, householdId) {
+      return data.householdId == householdId &&
+             data.productId is string && isValidId(data.productId) &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 120 &&
+             data.totalQuantity is number && data.totalQuantity > 0 && data.totalQuantity <= 100000000 &&
+             data.remainingQuantity is number && data.remainingQuantity >= 0 && data.remainingQuantity <= data.totalQuantity + 0.001 &&
+             data.unitCode is string && data.unitCode.size() >= 1 && data.unitCode.size() <= 40 &&
+             data.locationId is string && data.locationId.size() >= 1 && data.locationId.size() <= 80 &&
+             data.state in ['UNOPENED', 'OPENED', 'EMPTY'] &&
+             isOptInt(data, 'expirationEpochMs') &&
+             isOptInt(data, 'openedEpochMs') &&
+             isValidMemberList(data.memberUids) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBatch(data, householdId) {
+      return data.householdId == householdId &&
+             data.productId is string && isValidId(data.productId) &&
+             data.initialQuantity is number && data.initialQuantity >= 0 && data.initialQuantity <= 100000000 &&
+             data.remainingQuantity is number && data.remainingQuantity >= 0 && data.remainingQuantity <= 100000000 &&
+             data.unitCode is string && data.unitCode.size() >= 1 && data.unitCode.size() <= 40 &&
+             data.locationId is string && data.locationId.size() >= 1 && data.locationId.size() <= 80 &&
+             data.purchaseEpochMs is int && data.purchaseEpochMs >= 0 &&
+             isOptInt(data, 'expirationEpochMs') &&
+             data.purchasePrice is number && data.purchasePrice >= 0 && data.purchasePrice <= 1000000000 &&
+             data.status in ['ACTIVE', 'EMPTY', 'EXPIRED', 'WASTED'] &&
+             isValidMemberList(data.memberUids) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTransaction(data, householdId) {
+      return data.householdId == householdId &&
+             data.productId is string && isValidId(data.productId) &&
+             data.productNameAr is string && data.productNameAr.size() <= 160 &&
+             data.productNameEn is string && data.productNameEn.size() <= 160 &&
+             data.type in ['ADD', 'PURCHASE', 'CONSUME', 'MOVE', 'ADJUST', 'WASTE'] &&
+             data.quantity is number && data.quantity >= 0 && data.quantity <= 100000000 &&
+             data.unitCode is string && data.unitCode.size() >= 1 && data.unitCode.size() <= 40 &&
+             data.price is number && data.price >= 0 && data.price <= 1000000000 &&
+             isOptString(data, 'fromLocationId', 80) &&
+             isOptString(data, 'toLocationId', 80) &&
+             data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+             data.actorName is string && data.actorName.size() <= 120 &&
+             isOptString(data, 'note', 400) &&
+             data.timestampEpochMs is int && data.timestampEpochMs >= 0 &&
+             isValidMemberList(data.memberUids) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidShoppingItem(data, householdId) {
+      return data.householdId == householdId &&
+             isOptString(data, 'productId', 128) &&
+             data.nameAr is string && data.nameAr.size() <= 160 &&
+             data.nameEn is string && data.nameEn.size() <= 160 &&
+             (data.nameAr.size() > 0 || data.nameEn.size() > 0) &&
+             data.quantity is number && data.quantity > 0 && data.quantity <= 100000000 &&
+             data.unitCode is string && data.unitCode.size() >= 1 && data.unitCode.size() <= 40 &&
+             data.packageSize is number && data.packageSize >= 0 && data.packageSize <= 10000000 &&
+             data.estimatedPrice is number && data.estimatedPrice >= 0 && data.estimatedPrice <= 1000000000 &&
+             data.actualPrice is number && data.actualPrice >= 0 && data.actualPrice <= 1000000000 &&
+             data.status in ['PENDING', 'PURCHASED'] &&
+             data.autoSuggested is bool &&
+             isOptString(data, 'reasonAr', 240) &&
+             isOptString(data, 'reasonEn', 240) &&
+             isOptInt(data, 'purchasedEpochMs') &&
+             isValidMemberList(data.memberUids) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMeta(data, householdId) {
+      return data.householdId == householdId &&
+             data.kind in ['CATEGORY', 'UNIT', 'LOCATION'] &&
+             data.code is string && data.code.size() >= 1 && data.code.size() <= 64 &&
+             data.nameAr is string && data.nameAr.size() <= 100 &&
+             data.nameEn is string && data.nameEn.size() <= 100 &&
+             (data.nameAr.size() > 0 || data.nameEn.size() > 0) &&
+             isOptString(data, 'symbolAr', 24) &&
+             isOptString(data, 'symbolEn', 24) &&
+             isOptString(data, 'dimension', 24) &&
+             isOptNumber(data, 'toBaseFactor') &&
+             isOptString(data, 'iconKey', 40) &&
+             isValidMemberList(data.memberUids) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMessage(data, householdId) {
+      return data.householdId == householdId &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.fromUser is bool &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 8000 &&
+             data.timestampEpochMs is int && data.timestampEpochMs >= 0 &&
+             isValidMemberList(data.memberUids) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- 1. USERS (Owner-only PII isolated) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'activeHouseholdId', 'language', 'themeMode', 'currency', 'defaultSafetyDays', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'activeHouseholdId', 'language', 'themeMode', 'currency', 'defaultSafetyDays', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'activeHouseholdId', 'language', 'themeMode', 'currency', 'defaultSafetyDays', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // --- 2. INVITE CODES (Exact-code get only, zero list, zero PII) ---
+    match /invite_codes/{code} {
+      allow get: if isSignedIn() && isValidId(code) && (existing().active == true || existing().ownerId == request.auth.uid);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(code) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll(['householdId', 'ownerId', 'householdName', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['householdId', 'ownerId', 'householdName', 'active', 'createdAt', 'updatedAt']) &&
+                       isValidInviteCode(incoming()) &&
+                       householdExists(incoming().householdId) &&
+                       householdData(incoming().householdId).ownerId == request.auth.uid;
+
+      allow update: if isSignedIn() &&
+                       isValidId(code) &&
+                       isValidInviteCode(incoming()) &&
+                       existing().ownerId == request.auth.uid &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().householdId == existing().householdId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['householdName', 'active', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(code) && existing().ownerId == request.auth.uid;
+    }
+
+    // --- 3. HOUSEHOLDS ---
+    match /households/{householdId} {
+      allow get: if isSignedIn() && isValidId(householdId) && isHouseholdMemberDoc(existing());
+      allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(householdId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().memberUids.size() == 1 &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().keys().hasAll(['ownerId', 'name', 'inviteCode', 'memberUids', 'currency', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'name', 'inviteCode', 'memberUids', 'currency', 'createdAt', 'updatedAt']) &&
+                       isValidHousehold(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(householdId) &&
+                       isValidHousehold(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action: Owner edits household metadata / rotates code / manages members
+                         (existing().ownerId == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'currency', 'inviteCode', 'memberUids', 'updatedAt'])) ||
+                         // Action: New member joins via active invite code (can only append self)
+                         (!(request.auth.uid in existing().memberUids) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                          incoming().memberUids.hasAll(existing().memberUids) &&
+                          incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+                          request.auth.uid in incoming().memberUids &&
+                          exists(/databases/$(database)/documents/invite_codes/$(existing().inviteCode)) &&
+                          get(/databases/$(database)/documents/invite_codes/$(existing().inviteCode)).data.active == true &&
+                          get(/databases/$(database)/documents/invite_codes/$(existing().inviteCode)).data.householdId == householdId) ||
+                         // Action: Non-owner leaves household (can only remove self)
+                         (request.auth.uid in existing().memberUids &&
+                          request.auth.uid != existing().ownerId &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                          existing().memberUids.hasAll(incoming().memberUids) &&
+                          incoming().memberUids.size() == existing().memberUids.size() - 1 &&
+                          !(request.auth.uid in incoming().memberUids))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(householdId) && existing().ownerId == request.auth.uid;
+
+      // --- 3a. MEMBERS ---
+      match /members/{memberId} {
+        allow get: if isSignedIn() && isValidId(householdId) && isValidId(memberId) && isHouseholdMemberDoc(existing());
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(memberId) &&
+                         incoming().keys().hasAll(['householdId', 'userId', 'displayName', 'role', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['householdId', 'userId', 'displayName', 'role', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidHouseholdMember(incoming(), householdId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         householdExists(householdId) &&
+                         request.auth.uid in householdData(householdId).memberUids &&
+                         (
+                           (householdData(householdId).ownerId == request.auth.uid && memberId == incoming().userId) ||
+                           (memberId == request.auth.uid && incoming().userId == request.auth.uid && incoming().role == 'MEMBER')
+                         );
+
+        allow update: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(memberId) &&
+                         isValidHouseholdMember(incoming(), householdId) &&
+                         incoming().householdId == existing().householdId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           // Action: Self updates own display name
+                           (existing().userId == request.auth.uid &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])) ||
+                           // Action: Household owner manages member role or memberUids sync
+                           (householdExists(householdId) &&
+                            householdData(householdId).ownerId == request.auth.uid &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'memberUids', 'updatedAt']))
+                         );
+
+        allow delete: if isSignedIn() && isValidId(householdId) && isValidId(memberId) &&
+                         (existing().userId == request.auth.uid ||
+                          (householdExists(householdId) && householdData(householdId).ownerId == request.auth.uid));
+      }
+
+      // --- 3b. PRODUCTS ---
+      match /products/{productId} {
+        allow get: if isSignedIn() && isValidId(householdId) && isValidId(productId) && isHouseholdMemberDoc(existing());
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(productId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['householdId', 'nameAr', 'nameEn', 'categoryId', 'unitCode', 'currentQuantity', 'defaultLocationId', 'packageCount', 'defaultPackageSize', 'estimatedDailyRate', 'safetyMarginDays', 'consumptionMode', 'historyPeriodDays', 'avgPurchasePrice', 'lastPurchasePrice', 'currency', 'lastUsedEpochMs', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['householdId', 'nameAr', 'nameEn', 'categoryId', 'unitCode', 'currentQuantity', 'defaultLocationId', 'packageCount', 'defaultPackageSize', 'estimatedDailyRate', 'safetyMarginDays', 'consumptionMode', 'historyPeriodDays', 'avgPurchasePrice', 'lastPurchasePrice', 'currency', 'barcode', 'brand', 'notes', 'nearestExpirationMs', 'lastUsedEpochMs', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidProduct(incoming(), householdId) &&
+                         householdExists(householdId) &&
+                         request.auth.uid in householdData(householdId).memberUids;
+
+        allow update: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(productId) &&
+                         isValidProduct(incoming(), householdId) &&
+                         isHouseholdMemberDoc(existing()) &&
+                         incoming().householdId == existing().householdId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           // Action: Member edits product details, quantity, pricing, prediction settings
+                           (request.auth.uid in incoming().memberUids &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['nameAr', 'nameEn', 'categoryId', 'unitCode', 'currentQuantity', 'defaultLocationId', 'packageCount', 'defaultPackageSize', 'estimatedDailyRate', 'safetyMarginDays', 'consumptionMode', 'historyPeriodDays', 'avgPurchasePrice', 'lastPurchasePrice', 'currency', 'barcode', 'brand', 'notes', 'nearestExpirationMs', 'lastUsedEpochMs', 'updatedAt'])) ||
+                           // Action: Sync household memberUids
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                            householdExists(householdId) &&
+                            householdData(householdId).ownerId == request.auth.uid)
+                         );
+
+        allow delete: if isSignedIn() && isValidId(householdId) && isValidId(productId) && isHouseholdMemberDoc(existing());
+      }
+
+      // --- 3c. PACKAGES ---
+      match /packages/{packageId} {
+        allow get: if isSignedIn() && isValidId(householdId) && isValidId(packageId) && isHouseholdMemberDoc(existing());
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(packageId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['householdId', 'productId', 'label', 'totalQuantity', 'remainingQuantity', 'unitCode', 'locationId', 'state', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['householdId', 'productId', 'label', 'totalQuantity', 'remainingQuantity', 'unitCode', 'locationId', 'state', 'expirationEpochMs', 'openedEpochMs', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidPackage(incoming(), householdId) &&
+                         householdExists(householdId) &&
+                         request.auth.uid in householdData(householdId).memberUids;
+
+        allow update: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(packageId) &&
+                         isValidPackage(incoming(), householdId) &&
+                         isHouseholdMemberDoc(existing()) &&
+                         incoming().householdId == existing().householdId &&
+                         incoming().productId == existing().productId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           // Action: Consume/open/move package
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['label', 'remainingQuantity', 'locationId', 'state', 'expirationEpochMs', 'openedEpochMs', 'updatedAt'])) ||
+                           // Action: Sync memberUids
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                            householdExists(householdId) &&
+                            householdData(householdId).ownerId == request.auth.uid)
+                         );
+
+        allow delete: if isSignedIn() && isValidId(householdId) && isValidId(packageId) && isHouseholdMemberDoc(existing());
+      }
+
+      // --- 3d. BATCHES ---
+      match /batches/{batchId} {
+        allow get: if isSignedIn() && isValidId(householdId) && isValidId(batchId) && isHouseholdMemberDoc(existing());
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(batchId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['householdId', 'productId', 'initialQuantity', 'remainingQuantity', 'unitCode', 'locationId', 'purchaseEpochMs', 'purchasePrice', 'status', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['householdId', 'productId', 'initialQuantity', 'remainingQuantity', 'unitCode', 'locationId', 'purchaseEpochMs', 'expirationEpochMs', 'purchasePrice', 'status', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidBatch(incoming(), householdId) &&
+                         householdExists(householdId) &&
+                         request.auth.uid in householdData(householdId).memberUids;
+
+        allow update: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(batchId) &&
+                         isValidBatch(incoming(), householdId) &&
+                         isHouseholdMemberDoc(existing()) &&
+                         incoming().householdId == existing().householdId &&
+                         incoming().productId == existing().productId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           // Action: Update remaining qty, location, expiration, or status
+                           (existing().status != 'WASTED' &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['remainingQuantity', 'locationId', 'expirationEpochMs', 'purchasePrice', 'status', 'updatedAt'])) ||
+                           // Action: Sync memberUids
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                            householdExists(householdId) &&
+                            householdData(householdId).ownerId == request.auth.uid)
+                         );
+
+        allow delete: if isSignedIn() && isValidId(householdId) && isValidId(batchId) && isHouseholdMemberDoc(existing());
+      }
+
+      // --- 3e. TRANSACTIONS (Immutable activity ledger) ---
+      match /transactions/{txId} {
+        allow get: if isSignedIn() && isValidId(householdId) && isValidId(txId) && isHouseholdMemberDoc(existing());
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(txId) &&
+                         incoming().actorUid == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['householdId', 'productId', 'productNameAr', 'productNameEn', 'type', 'quantity', 'unitCode', 'price', 'actorUid', 'actorName', 'timestampEpochMs', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['householdId', 'productId', 'productNameAr', 'productNameEn', 'type', 'quantity', 'unitCode', 'price', 'fromLocationId', 'toLocationId', 'actorUid', 'actorName', 'note', 'timestampEpochMs', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidTransaction(incoming(), householdId) &&
+                         householdExists(householdId) &&
+                         request.auth.uid in householdData(householdId).memberUids;
+
+        allow update: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(txId) &&
+                         isValidTransaction(incoming(), householdId) &&
+                         isHouseholdMemberDoc(existing()) &&
+                         incoming().householdId == existing().householdId &&
+                         incoming().actorUid == existing().actorUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         householdExists(householdId) &&
+                         householdData(householdId).ownerId == request.auth.uid &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(householdId) && isValidId(txId) &&
+                         householdExists(householdId) &&
+                         householdData(householdId).ownerId == request.auth.uid;
+      }
+
+      // --- 3f. SHOPPING LIST ---
+      match /shopping/{itemId} {
+        allow get: if isSignedIn() && isValidId(householdId) && isValidId(itemId) && isHouseholdMemberDoc(existing());
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(itemId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['householdId', 'nameAr', 'nameEn', 'quantity', 'unitCode', 'packageSize', 'estimatedPrice', 'actualPrice', 'status', 'autoSuggested', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['householdId', 'productId', 'nameAr', 'nameEn', 'quantity', 'unitCode', 'packageSize', 'estimatedPrice', 'actualPrice', 'status', 'autoSuggested', 'reasonAr', 'reasonEn', 'purchasedEpochMs', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidShoppingItem(incoming(), householdId) &&
+                         householdExists(householdId) &&
+                         request.auth.uid in householdData(householdId).memberUids;
+
+        allow update: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(itemId) &&
+                         isValidShoppingItem(incoming(), householdId) &&
+                         isHouseholdMemberDoc(existing()) &&
+                         incoming().householdId == existing().householdId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           // Action: Edit pending item or complete purchase
+                           (existing().status == 'PENDING' &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['nameAr', 'nameEn', 'quantity', 'unitCode', 'packageSize', 'estimatedPrice', 'actualPrice', 'status', 'purchasedEpochMs', 'productId', 'updatedAt'])) ||
+                           // Action: Sync memberUids
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                            householdExists(householdId) &&
+                            householdData(householdId).ownerId == request.auth.uid)
+                         );
+
+        allow delete: if isSignedIn() && isValidId(householdId) && isValidId(itemId) && isHouseholdMemberDoc(existing());
+      }
+
+      // --- 3g. CUSTOM CATALOG METADATA ---
+      match /meta/{metaId} {
+        allow get: if isSignedIn() && isValidId(householdId) && isValidId(metaId) && isHouseholdMemberDoc(existing());
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(metaId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['householdId', 'kind', 'code', 'nameAr', 'nameEn', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['householdId', 'kind', 'code', 'nameAr', 'nameEn', 'symbolAr', 'symbolEn', 'dimension', 'toBaseFactor', 'iconKey', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidMeta(incoming(), householdId) &&
+                         householdExists(householdId) &&
+                         request.auth.uid in householdData(householdId).memberUids;
+
+        allow update: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(metaId) &&
+                         isValidMeta(incoming(), householdId) &&
+                         isHouseholdMemberDoc(existing()) &&
+                         incoming().householdId == existing().householdId &&
+                         incoming().kind == existing().kind &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['nameAr', 'nameEn', 'symbolAr', 'symbolEn', 'iconKey', 'updatedAt'])) ||
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                            householdExists(householdId) &&
+                            householdData(householdId).ownerId == request.auth.uid)
+                         );
+
+        allow delete: if isSignedIn() && isValidId(householdId) && isValidId(metaId) && isHouseholdMemberDoc(existing());
+      }
+
+      // --- 3h. ASSISTANT MESSAGES ---
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(householdId) && isValidId(messageId) && isHouseholdMemberDoc(existing());
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(messageId) &&
+                         incoming().userId == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['householdId', 'userId', 'fromUser', 'text', 'timestampEpochMs', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['householdId', 'userId', 'fromUser', 'text', 'timestampEpochMs', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidMessage(incoming(), householdId) &&
+                         householdExists(householdId) &&
+                         request.auth.uid in householdData(householdId).memberUids;
+
+        allow update: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(messageId) &&
+                         isValidMessage(incoming(), householdId) &&
+                         isHouseholdMemberDoc(existing()) &&
+                         incoming().householdId == existing().householdId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         householdExists(householdId) &&
+                         householdData(householdId).ownerId == request.auth.uid &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(householdId) && isValidId(messageId) &&
+                         (existing().userId == request.auth.uid ||
+                          (householdExists(householdId) && householdData(householdId).ownerId == request.auth.uid));
+      }
+    }
+  }
+}

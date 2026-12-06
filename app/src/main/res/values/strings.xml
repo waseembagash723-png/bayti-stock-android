@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">مخزون بيتي</string>
+    <string name="app_name_en" translatable="false">Bayti Stock</string>
+    <string name="app_slogan_ar">كل ما في بيتك، نعرف كميته وكم سيكفيك.</string>
+    <string name="app_core_question_ar">كم بقي في بيتي؟ وكم سيكفيني؟</string>
+    <string name="notification_channel_expiry_name">تنبيهات الصلاحية والمخزون</string>
+    <string name="notification_channel_expiry_desc">تذكيرات للمنتجات التي قاربت على النفاد أو انتهاء الصلاحية</string>
+</resources>
