@@ -54,6 +54,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.ai.BaytiAiService
 import com.example.data.firebase.authStateFlow
+import com.example.data.firebase.getFirebaseAuthOrNull
+import com.example.data.firebase.resolveDefaultWebClientId
 import com.example.data.local.BaytiDatabase
 import com.example.data.local.SettingsStore
 import com.example.data.local.UserPrefs
@@ -75,8 +77,7 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.ShoppingScreen
 import com.example.ui.theme.BaytiStockTheme
 import com.example.ui.viewmodel.BaytiViewModel
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 const val ROUTE_HOME = "home"
@@ -114,8 +115,13 @@ fun BaytiApp() {
     val preAuthPrefs by settingsStore.prefsFlow.collectAsStateWithLifecycle(initialValue = UserPrefs())
     val scope = rememberCoroutineScope()
 
-    val currentUser by remember { Firebase.auth.authStateFlow() }
-        .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+    val firebaseAuth = remember(appContext) { getFirebaseAuthOrNull(appContext) }
+    val isFirebaseConfigured = remember(appContext, firebaseAuth) {
+        firebaseAuth != null && resolveDefaultWebClientId(appContext) != null
+    }
+    val currentUser by remember(firebaseAuth) {
+        firebaseAuth?.authStateFlow() ?: flowOf(null)
+    }.collectAsStateWithLifecycle(initialValue = firebaseAuth?.currentUser)
 
     BaytiStockTheme(
         themeMode = preAuthPrefs.themeMode,
@@ -125,6 +131,7 @@ fun BaytiApp() {
         if (user == null) {
             AuthScreen(
                 isArabic = preAuthPrefs.isArabic,
+                isFirebaseConfigured = isFirebaseConfigured,
                 onToggleLanguage = { lang -> scope.launch { settingsStore.setLanguage(lang) } },
                 onSignedIn = { /* authStateFlow switches automatically */ },
             )

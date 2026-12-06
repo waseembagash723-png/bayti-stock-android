@@ -61,6 +61,7 @@ import com.example.ui.theme.LocalBaytiColors
 @Composable
 fun AuthScreen(
     isArabic: Boolean,
+    isFirebaseConfigured: Boolean = true,
     onToggleLanguage: (String) -> Unit,
     onSignedIn: () -> Unit,
 ) {
@@ -69,11 +70,15 @@ fun AuthScreen(
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val ext = LocalBaytiColors.current
 
-    var checkingAuto by remember { mutableStateOf(true) }
+    var checkingAuto by remember(isFirebaseConfigured) { mutableStateOf(isFirebaseConfigured) }
     var signingIn by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(isFirebaseConfigured) {
+        if (!isFirebaseConfigured) {
+            checkingAuto = false
+            return@LaunchedEffect
+        }
         attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
@@ -234,6 +239,27 @@ fun AuthScreen(
                     )
 
                     Spacer(Modifier.height(4.dp))
+
+                    if (!isFirebaseConfigured) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            color = ext.statusWarnBg,
+                            border = BorderStroke(1.dp, ext.statusWarn.copy(alpha = 0.35f)),
+                        ) {
+                            Text(
+                                text = if (isArabic) {
+                                    "تنبيه: هذه النسخة بُنيت بدون ملف إعدادات Firebase (google-services.json)، لذلك لن يعمل تسجيل الدخول بحساب Google إلا بعد توليد APK من AI Studio (Settings ← Generate APK) أو إضافة سر GOOGLE_SERVICES_JSON_BASE64 في GitHub وإعادة البناء."
+                                } else {
+                                    "Notice: This APK was built without Firebase config (google-services.json). Generate the APK from AI Studio (Settings → Generate APK) or add the GOOGLE_SERVICES_JSON_BASE64 secret in GitHub and rebuild to enable Google Sign-In."
+                                },
+                                color = ext.statusWarn,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(12.dp),
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
 
                     if (errorMsg != null) {
                         Surface(

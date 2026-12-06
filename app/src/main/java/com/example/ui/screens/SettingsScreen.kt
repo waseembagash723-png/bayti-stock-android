@@ -99,7 +99,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
-    val user = Firebase.auth.currentUser
+    val user = runCatching { Firebase.auth.currentUser }.getOrNull()
     val activeHh = state.activeHousehold
     val myMember = state.members.firstOrNull { it.userId == state.currentUserId }
     val isOwner = activeHh?.ownerId == state.currentUserId

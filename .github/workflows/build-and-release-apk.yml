@@ -410,5 +410,9 @@ jobs:
             echo "- [Direct APK Download](https://github.com/${{ github.repository }}/releases/latest/download/app-debug.apk)"
             echo "- Or download the **\`app-debug-apk\`** artifact at the bottom of this page."
             echo ""
+            if [ "${{ steps.config_check.outputs.has_google_services }}" != "true" ]; then
+              echo "> ⚠️ **تنبيه / Warning:** ملف \`app/google-services.json\` غير موجود في هذا البناء. سيفتح التطبيق بدون إغلاق مفاجئ، لكن لتفعيل تسجيل الدخول بحساب Google والمزامنة السحابية أضف السر \`GOOGLE_SERVICES_JSON_BASE64\` في إعدادات المستودع (GitHub Secrets) ثم أعد تشغيل البناء، أو حمّل APK مباشرة من Google AI Studio (**Settings → Generate APK**)."
+              echo ""
+            fi
             echo "> **Private repo note:** Sign in to GitHub in your browser to download directly from Releases."
           } >> "$GITHUB_STEP_SUMMARY"

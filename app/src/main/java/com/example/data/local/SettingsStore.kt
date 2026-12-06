@@ -5,12 +5,15 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.ui.theme.AppThemeMode
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 
 private val Context.baytiDataStore: DataStore<Preferences> by preferencesDataStore(name = "bayti_stock_prefs")
 
@@ -37,7 +40,11 @@ class SettingsStore(private val context: Context) {
         val SEEN_BANNER = booleanPreferencesKey("seen_first_minute_banner")
     }
 
-    val prefsFlow: Flow<UserPrefs> = context.baytiDataStore.data.map { p ->
+    val prefsFlow: Flow<UserPrefs> = context.baytiDataStore.data
+        .catch { err ->
+            if (err is IOException) emit(emptyPreferences()) else throw err
+        }
+        .map { p ->
         UserPrefs(
             language = p[Keys.LANGUAGE] ?: "ar",
             themeMode = AppThemeMode.entries.firstOrNull { it.name == p[Keys.THEME_MODE] } ?: AppThemeMode.SYSTEM,
