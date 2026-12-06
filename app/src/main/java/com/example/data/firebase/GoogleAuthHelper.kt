@@ -141,7 +141,7 @@ fun onGoogleSignInClicked(
 ) {
     val auth = getFirebaseAuthOrNull(context)
     if (auth == null) {
-        onAuthError("Firebase غير مفعّل في هذه النسخة (ملف google-services.json مفقود). حمّل APK من AI Studio أو أضف GOOGLE_SERVICES_JSON_BASE64 في GitHub.")
+        onAuthError("Firebase غير مفعّل في هذه النسخة (ملف google-services.json مفقود). حمّل APK من AI Studio أو أضف GOOGLE_SERVICES_JSON في GitHub Secrets.")
         return
     }
     val clientId = resolveDefaultWebClientId(context)

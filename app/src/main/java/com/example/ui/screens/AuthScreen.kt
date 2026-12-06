@@ -249,9 +249,9 @@ fun AuthScreen(
                         ) {
                             Text(
                                 text = if (isArabic) {
-                                    "تنبيه: هذه النسخة بُنيت بدون ملف إعدادات Firebase (google-services.json)، لذلك لن يعمل تسجيل الدخول بحساب Google إلا بعد توليد APK من AI Studio (Settings ← Generate APK) أو إضافة سر GOOGLE_SERVICES_JSON_BASE64 في GitHub وإعادة البناء."
+                                    "هذه النسخة بُنيت من GitHub بدون ملف إعدادات Firebase (google-services.json). لتفعيل تسجيل الدخول بحساب Google: حمّل APK من Google AI Studio (Settings ← Generate APK)، أو أضف السر GOOGLE_SERVICES_JSON في إعدادات GitHub Secrets وأعد البناء."
                                 } else {
-                                    "Notice: This APK was built without Firebase config (google-services.json). Generate the APK from AI Studio (Settings → Generate APK) or add the GOOGLE_SERVICES_JSON_BASE64 secret in GitHub and rebuild to enable Google Sign-In."
+                                    "This APK was built without Firebase config (google-services.json). To enable Google Sign-In, generate the APK from AI Studio (Settings → Generate APK) or add the GOOGLE_SERVICES_JSON secret in GitHub Secrets and rebuild."
                                 },
                                 color = ext.statusWarn,
                                 style = MaterialTheme.typography.bodySmall,
@@ -259,9 +259,7 @@ fun AuthScreen(
                                 textAlign = TextAlign.Center,
                             )
                         }
-                    }
-
-                    if (errorMsg != null) {
+                    } else if (errorMsg != null) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),

@@ -126,15 +126,19 @@ jobs:
           ls -1 "$SDK_DIR/platforms" 2>/dev/null || true
 
       - name: Prepare & verify debug signing keystore
+        id: keystore_check
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
+          KEYSTORE_SOURCE="existing"
           if [ ! -s debug.keystore ]; then
             if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
               printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > debug.keystore || rm -f debug.keystore
+              KEYSTORE_SOURCE="secret"
               echo "Restored debug.keystore from GitHub secret."
             elif [ -s debug.keystore.base64 ]; then
               tr -d '\n\r ' < debug.keystore.base64 | base64 -d > debug.keystore || rm -f debug.keystore
+              KEYSTORE_SOURCE="repo_base64"
               echo "Restored debug.keystore from debug.keystore.base64."
             fi
           fi
@@ -156,14 +160,22 @@ jobs:
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
+            KEYSTORE_SOURCE="generated_fallback"
             echo "Generated fresh fallback debug.keystore."
           fi
 
-          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep -E "Alias name:|SHA1:|SHA256:" || true
+          CERT_INFO="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null || true)"
+          echo "$CERT_INFO" | grep -E "Alias name:|SHA1:|SHA256:" || true
+          SHA1_COLON="$(echo "$CERT_INFO" | grep -E '^\s*SHA1:' | head -n 1 | sed -E 's/.*SHA1:[[:space:]]*//' | tr -d ' \r\n' || true)"
+          SHA1_HEX="$(echo "$SHA1_COLON" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          echo "source=$KEYSTORE_SOURCE" >> "$GITHUB_OUTPUT"
+          echo "sha1_colon=${SHA1_COLON:-unknown}" >> "$GITHUB_OUTPUT"
+          echo "sha1_hex=${SHA1_HEX:-}" >> "$GITHUB_OUTPUT"
 
       - name: Prepare optional environment & Firebase config files
         id: config_check
         env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
           DOT_ENV_CONTENT: ${{ secrets.DOT_ENV_CONTENT }}
         run: |
@@ -173,11 +185,17 @@ jobs:
             cp .env.example .env
           fi
 
-          if [ ! -s app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+          if [ ! -s app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            mkdir -p app
+            printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
+          elif [ ! -s app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
             mkdir -p app
             printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\n\r ' | base64 -d > app/google-services.json || rm -f app/google-services.json
+            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
           fi
 
+          SHA1_MATCH="unknown"
           if [ -s app/google-services.json ]; then
             if command -v python3 >/dev/null 2>&1 && ! python3 -m json.tool app/google-services.json >/dev/null 2>&1; then
               echo "::warning::app/google-services.json is not valid JSON; removing malformed file so build can proceed with warning."
@@ -186,11 +204,20 @@ jobs:
             else
               echo "Firebase config found: app/google-services.json"
               echo "has_google_services=true" >> "$GITHUB_OUTPUT"
+              EXPECTED_SHA1="${{ steps.keystore_check.outputs.sha1_hex }}"
+              if [ -n "$EXPECTED_SHA1" ] && grep -qi "$EXPECTED_SHA1" app/google-services.json; then
+                SHA1_MATCH="true"
+                echo "Verified: debug.keystore SHA-1 matches certificate_hash in app/google-services.json."
+              else
+                SHA1_MATCH="false"
+                echo "::warning::debug.keystore SHA-1 (${{ steps.keystore_check.outputs.sha1_colon }}) does not match app/google-services.json. Add DEBUG_KEYSTORE_BASE64 secret so Google Sign-In succeeds."
+              fi
             fi
           else
-            echo "::warning::app/google-services.json not found. APK will compile, but add GOOGLE_SERVICES_JSON_BASE64 secret for Firebase/Google Sign-In."
+            echo "::warning::app/google-services.json not found. Add GOOGLE_SERVICES_JSON secret (raw JSON) or GOOGLE_SERVICES_JSON_BASE64 in GitHub repo Secrets for Firebase/Google Sign-In."
             echo "has_google_services=false" >> "$GITHUB_OUTPUT"
           fi
+          echo "sha1_matches=$SHA1_MATCH" >> "$GITHUB_OUTPUT"
 
       - name: Detect Gradle wrapper
         id: gradle_check
@@ -388,6 +415,7 @@ jobs:
             - **File Size:** `${{ steps.apk_info.outputs.size_mb }} MB`
             - **SHA-256:** `${{ steps.apk_info.outputs.sha256 }}`
             - **Firebase `google-services.json` bundled:** `${{ steps.config_check.outputs.has_google_services }}`
+            - **Signing SHA-1:** `${{ steps.keystore_check.outputs.sha1_colon }}` (matches Firebase: `${{ steps.config_check.outputs.sha1_matches }}`)
 
             ### Permanent Direct Download URL
             `https://github.com/${{ github.repository }}/releases/latest/download/app-debug.apk`
@@ -404,6 +432,7 @@ jobs:
             echo "- **Size:** \`${{ steps.apk_info.outputs.size_mb }} MB\`"
             echo "- **SHA-256:** \`${{ steps.apk_info.outputs.sha256 }}\`"
             echo "- **Firebase config bundled:** \`${{ steps.config_check.outputs.has_google_services }}\`"
+            echo "- **Signing SHA-1:** \`${{ steps.keystore_check.outputs.sha1_colon }}\` (source: \`${{ steps.keystore_check.outputs.source }}\`, matches Firebase: \`${{ steps.config_check.outputs.sha1_matches }}\`)"
             echo ""
             echo "### Download APK"
             echo "- [Open GitHub Release (\`${{ steps.rel_tag.outputs.tag }}\`)](https://github.com/${{ github.repository }}/releases/tag/${{ steps.rel_tag.outputs.tag }})"
@@ -411,7 +440,10 @@ jobs:
             echo "- Or download the **\`app-debug-apk\`** artifact at the bottom of this page."
             echo ""
             if [ "${{ steps.config_check.outputs.has_google_services }}" != "true" ]; then
-              echo "> ⚠️ **تنبيه / Warning:** ملف \`app/google-services.json\` غير موجود في هذا البناء. سيفتح التطبيق بدون إغلاق مفاجئ، لكن لتفعيل تسجيل الدخول بحساب Google والمزامنة السحابية أضف السر \`GOOGLE_SERVICES_JSON_BASE64\` في إعدادات المستودع (GitHub Secrets) ثم أعد تشغيل البناء، أو حمّل APK مباشرة من Google AI Studio (**Settings → Generate APK**)."
+              echo "> ⚠️ **تنبيه / Warning:** ملف \`app/google-services.json\` غير موجود في هذا البناء. لتفعيل تسجيل الدخول بحساب Google والمزامنة والذكاء الاصطناعي، أضف السر \`GOOGLE_SERVICES_JSON\` (انسخ محتوى \`app/google-services.json\` كما هو) في **GitHub → Settings → Secrets and variables → Actions** ثم أعد تشغيل البناء — أو حمّل APK الجاهز مباشرة من Google AI Studio (**Settings → Generate APK**)."
+              echo ""
+            elif [ "${{ steps.config_check.outputs.sha1_matches }}" != "true" ]; then
+              echo "> ⚠️ **تنبيه / Warning:** بصمة التوقيع الحالية (\`${{ steps.keystore_check.outputs.sha1_colon }}\`) لا تطابق \`app/google-services.json\`. أضف السر \`DEBUG_KEYSTORE_BASE64\` (من ملف \`debug.keystore.base64\`) في GitHub Secrets وأعد البناء حتى ينجح تسجيل الدخول بحساب Google."
               echo ""
             fi
             echo "> **Private repo note:** Sign in to GitHub in your browser to download directly from Releases."
