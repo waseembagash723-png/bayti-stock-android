@@ -131,16 +131,14 @@ jobs:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           KEYSTORE_SOURCE="existing"
-          if [ ! -s debug.keystore ]; then
-            if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-              printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > debug.keystore || rm -f debug.keystore
-              KEYSTORE_SOURCE="secret"
-              echo "Restored debug.keystore from GitHub secret."
-            elif [ -s debug.keystore.base64 ]; then
-              tr -d '\n\r ' < debug.keystore.base64 | base64 -d > debug.keystore || rm -f debug.keystore
-              KEYSTORE_SOURCE="repo_base64"
-              echo "Restored debug.keystore from debug.keystore.base64."
-            fi
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > debug.keystore || rm -f debug.keystore
+            KEYSTORE_SOURCE="secret"
+            echo "Restored debug.keystore from DEBUG_KEYSTORE_BASE64 secret."
+          elif [ ! -s debug.keystore ] && [ -s debug.keystore.base64 ]; then
+            tr -d '\n\r ' < debug.keystore.base64 | base64 -d > debug.keystore || rm -f debug.keystore
+            KEYSTORE_SOURCE="repo_base64"
+            echo "Restored debug.keystore from debug.keystore.base64."
           fi
 
           if [ -f debug.keystore ]; then
@@ -185,11 +183,11 @@ jobs:
             cp .env.example .env
           fi
 
-          if [ ! -s app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             mkdir -p app
-            printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            printf '%s\n' "$GOOGLE_SERVICES_JSON" | tr -d '\r' > app/google-services.json
             echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
-          elif [ ! -s app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+          elif [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
             mkdir -p app
             printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\n\r ' | base64 -d > app/google-services.json || rm -f app/google-services.json
             echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
