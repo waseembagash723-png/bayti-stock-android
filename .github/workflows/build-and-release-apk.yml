@@ -25,7 +25,7 @@ jobs:
   build-apk:
     name: Assemble & Release Debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
 
     steps:
       - name: Checkout repository
@@ -37,42 +37,132 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Accept Android SDK licenses
+      - name: Configure swap space on low-RAM runners
         run: |
-          if [ -n "${ANDROID_SDK_ROOT:-$ANDROID_HOME}" ]; then
-            SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
-            SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
-            if [ -x "$SDKMANAGER" ]; then
-              yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          TOTAL_MB="$(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)"
+          CPU_COUNT="$(nproc)"
+          echo "Runner resources: ${TOTAL_MB} MB RAM, ${CPU_COUNT} vCPU"
+          if [ "$TOTAL_MB" -le 9000 ] && command -v sudo >/dev/null 2>&1; then
+            SWAP_TARGET=""
+            if [ -d /mnt ] && [ "$(df -m /mnt | awk 'NR==2 {print $4}')" -ge 6144 ]; then
+              SWAP_TARGET="/mnt/ci-swapfile"
+            elif [ "$(df -m / | awk 'NR==2 {print $4}')" -ge 8192 ]; then
+              SWAP_TARGET="/ci-swapfile"
+            fi
+            if [ -n "$SWAP_TARGET" ]; then
+              (sudo fallocate -l 4G "$SWAP_TARGET" || sudo dd if=/dev/zero of="$SWAP_TARGET" bs=1M count=4096 status=none) \
+                && sudo chmod 600 "$SWAP_TARGET" \
+                && sudo mkswap "$SWAP_TARGET" >/dev/null \
+                && sudo swapon "$SWAP_TARGET" \
+                && echo "Enabled 4 GB swap at $SWAP_TARGET." || echo "Swap setup skipped."
+            fi
+          fi
+          free -h || true
+
+      - name: Accept Android SDK licenses & install required SDK
+        run: |
+          SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          if [ -z "$SDK_DIR" ] || [ ! -d "$SDK_DIR" ]; then
+            echo "::warning::Android SDK directory not found in ANDROID_SDK_ROOT/ANDROID_HOME."
+            exit 0
+          fi
+
+          SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_DIR/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "::warning::sdkmanager not found under $SDK_DIR."
+            exit 0
+          fi
+
+          # Accept all standard & preview Android SDK licenses
+          (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
+
+          # Detect compileSdk (supports both AGP 9 minorApiLevel DSL and classic compileSdk)
+          GRADLE_FILE=""
+          if [ -f app/build.gradle.kts ]; then
+            GRADLE_FILE="app/build.gradle.kts"
+          elif [ -f app/build.gradle ]; then
+            GRADLE_FILE="app/build.gradle"
+          fi
+
+          MAJOR_SDK=""
+          MINOR_SDK=""
+          if [ -n "$GRADLE_FILE" ]; then
+            RELEASE_BLOCK="$(tr '\n' ' ' < "$GRADLE_FILE" | grep -Eo 'compileSdk[[:space:]]*\{[^}]*\}' | head -n 1 || true)"
+            if [ -n "$RELEASE_BLOCK" ]; then
+              MAJOR_SDK="$(echo "$RELEASE_BLOCK" | grep -Eo 'release\([0-9]+\)' | grep -Eo '[0-9]+' | head -n 1 || true)"
+              MINOR_SDK="$(echo "$RELEASE_BLOCK" | grep -Eo 'minorApiLevel[[:space:]]*=[[:space:]]*[0-9]+' | grep -Eo '[0-9]+' | head -n 1 || true)"
+            else
+              MAJOR_SDK="$(grep -Eo 'compileSdk[[:space:]=]+[0-9]+' "$GRADLE_FILE" | head -n 1 | grep -Eo '[0-9]+' || true)"
             fi
           fi
 
-      - name: Prepare debug signing keystore
+          PACKAGES="platform-tools"
+          if [ -n "$MAJOR_SDK" ] && [ -n "$MINOR_SDK" ]; then
+            PLATFORM_ID="android-${MAJOR_SDK}.${MINOR_SDK}"
+            if [ ! -d "$SDK_DIR/platforms/$PLATFORM_ID" ]; then
+              echo "Installing platforms;${PLATFORM_ID}..."
+              (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;${PLATFORM_ID}" || true
+            fi
+            if [ ! -d "$SDK_DIR/build-tools/${MAJOR_SDK}.${MINOR_SDK}.0" ]; then
+              echo "Installing build-tools;${MAJOR_SDK}.${MINOR_SDK}.0..."
+              (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_DIR" "build-tools;${MAJOR_SDK}.${MINOR_SDK}.0" || true
+            fi
+          fi
+          if [ -n "$MAJOR_SDK" ] && [ ! -d "$SDK_DIR/platforms/android-${MAJOR_SDK}" ]; then
+            echo "Installing platforms;android-${MAJOR_SDK}..."
+            (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-${MAJOR_SDK}" || true
+          fi
+          if [ ! -d "$SDK_DIR/platform-tools" ]; then
+            (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_DIR" "$PACKAGES" || true
+          fi
+
+          # Re-accept licenses in case newly queried packages introduced updated license hashes
+          (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
+
+          echo "Installed Android SDK platforms:"
+          ls -1 "$SDK_DIR/platforms" 2>/dev/null || true
+
+      - name: Prepare & verify debug signing keystore
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ ! -f debug.keystore ]; then
+          if [ ! -s debug.keystore ]; then
             if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-              echo "$DEBUG_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > debug.keystore
+              printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > debug.keystore || rm -f debug.keystore
               echo "Restored debug.keystore from GitHub secret."
-            elif [ -f debug.keystore.base64 ]; then
-              tr -d '\n\r ' < debug.keystore.base64 | base64 -d > debug.keystore
+            elif [ -s debug.keystore.base64 ]; then
+              tr -d '\n\r ' < debug.keystore.base64 | base64 -d > debug.keystore || rm -f debug.keystore
               echo "Restored debug.keystore from debug.keystore.base64."
-            else
-              keytool -genkeypair -v \
-                -keystore debug.keystore \
-                -storepass android \
-                -alias androiddebugkey \
-                -keypass android \
-                -keyalg RSA \
-                -keysize 2048 \
-                -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
-              echo "Generated fresh fallback debug.keystore."
             fi
           fi
 
+          if [ -f debug.keystore ]; then
+            if ! keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+              echo "::warning::Existing debug.keystore is invalid or incompatible; generating a fresh fallback debug.keystore."
+              rm -f debug.keystore
+            fi
+          fi
+
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "Generated fresh fallback debug.keystore."
+          fi
+
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep -E "Alias name:|SHA1:|SHA256:" || true
+
       - name: Prepare optional environment & Firebase config files
+        id: config_check
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
           DOT_ENV_CONTENT: ${{ secrets.DOT_ENV_CONTENT }}
@@ -82,15 +172,33 @@ jobs:
           elif [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
           fi
-          if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+
+          if [ ! -s app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
             mkdir -p app
-            echo "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\n\r ' | base64 -d > app/google-services.json
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\n\r ' | base64 -d > app/google-services.json || rm -f app/google-services.json
+          fi
+
+          if [ -s app/google-services.json ]; then
+            if command -v python3 >/dev/null 2>&1 && ! python3 -m json.tool app/google-services.json >/dev/null 2>&1; then
+              echo "::warning::app/google-services.json is not valid JSON; removing malformed file so build can proceed with warning."
+              rm -f app/google-services.json
+              echo "has_google_services=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "Firebase config found: app/google-services.json"
+              echo "has_google_services=true" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "::warning::app/google-services.json not found. APK will compile, but add GOOGLE_SERVICES_JSON_BASE64 secret for Firebase/Google Sign-In."
+            echo "has_google_services=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Detect Gradle wrapper
         id: gradle_check
         run: |
-          if [ -f ./gradlew ]; then
+          WRAPPER_VER="$(grep -Eo 'gradle-[0-9]+(\.[0-9]+)+' gradle/wrapper/gradle-wrapper.properties 2>/dev/null | head -n 1 | sed 's/gradle-//' || true)"
+          echo "gradle_version=${WRAPPER_VER:-9.3.1}" >> "$GITHUB_OUTPUT"
+          if [ -f ./gradlew ] && [ -f ./gradle/wrapper/gradle-wrapper.jar ]; then
+            sed -i 's/\r$//' ./gradlew
             chmod +x ./gradlew
             echo "use_wrapper=true" >> "$GITHUB_OUTPUT"
           else
@@ -105,15 +213,99 @@ jobs:
         if: steps.gradle_check.outputs.use_wrapper == 'false'
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 9.3.1
+          gradle-version: ${{ steps.gradle_check.outputs.gradle_version }}
 
       - name: Assemble Debug APK
         run: |
-          if [ "${{ steps.gradle_check.outputs.use_wrapper }}" = "true" ]; then
-            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          TOTAL_MB="$(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)"
+          if [ "$TOTAL_MB" -le 9000 ]; then
+            GRADLE_HEAP="3584m"
+            MAX_META="1024m"
+            WORKERS="2"
           else
-            gradle :app:assembleDebug --no-daemon --stacktrace
+            GRADLE_HEAP="6g"
+            MAX_META="1536m"
+            WORKERS="3"
           fi
+
+          echo "Gradle CI settings: heap=${GRADLE_HEAP}, metaspace=${MAX_META}, workers=${WORKERS}, configuration-cache=false"
+
+          export GRADLE_OPTS="-Xmx256m -Dorg.gradle.daemon=false -Dfile.encoding=UTF-8"
+          JVM_ARGS="-Xmx${GRADLE_HEAP} -XX:MaxMetaspaceSize=${MAX_META} -XX:ReservedCodeCacheSize=256m -Dfile.encoding=UTF-8"
+
+          GRADLE_CMD="gradle"
+          if [ "${{ steps.gradle_check.outputs.use_wrapper }}" = "true" ]; then
+            GRADLE_CMD="./gradlew"
+          fi
+
+          set +e
+          set -o pipefail
+          "$GRADLE_CMD" :app:assembleDebug \
+            --no-daemon \
+            --no-configuration-cache \
+            --no-parallel \
+            --max-workers="$WORKERS" \
+            --console=plain \
+            "-Dorg.gradle.jvmargs=${JVM_ARGS}" \
+            -Dorg.gradle.configuration-cache=false \
+            -Dorg.gradle.parallel=false \
+            "-Dorg.gradle.workers.max=${WORKERS}" \
+            -Pkotlin.compiler.execution.strategy=in-process \
+            2>&1 | tee gradle-build.log
+          BUILD_EXIT=${PIPESTATUS[0]}
+          set -e
+
+          if [ "$BUILD_EXIT" -ne 0 ]; then
+            echo ""
+            echo "================ FAILURE SUMMARY ================"
+            SUMMARY_TEXT="$(grep -n -E '^(> Task .* FAILED|FAILURE:|e: |error:|Caused by:|.*OutOfMemoryError|.*No space left|.*licen[cs]e|.*Unresolved reference|.*Could not resolve|.*Could not find)' gradle-build.log | head -n 40 || true)"
+            WHAT_WRONG="$(awk '/^\* What went wrong:/{flag=1} /^\* Try:/{flag=0} flag' gradle-build.log | head -n 30 || true)"
+            if [ -n "$WHAT_WRONG" ]; then
+              echo "$WHAT_WRONG"
+            fi
+            if [ -n "$SUMMARY_TEXT" ]; then
+              echo ""
+              echo "$SUMMARY_TEXT"
+            fi
+            echo "================================================="
+
+            FIRST_ERR="$(echo "$WHAT_WRONG" | grep -v '^\* What went wrong:' | sed '/^[[:space:]]*$/d' | head -n 3 | tr '\n' ' ' | sed 's/[[:space:]]\+/ /g' || true)"
+            if [ -z "$FIRST_ERR" ]; then
+              FIRST_ERR="$(echo "$SUMMARY_TEXT" | head -n 2 | tr '\n' ' ' | sed 's/[[:space:]]\+/ /g' || true)"
+            fi
+            echo "::error title=Assemble Debug APK Failed (exit ${BUILD_EXIT})::${FIRST_ERR:-Inspect uploaded gradle-build-log artifact for full details.}"
+
+            {
+              echo "## ❌ Android Debug APK Build Failed (exit code \`${BUILD_EXIT}\`)"
+              echo ""
+              echo "### What went wrong"
+              echo '```text'
+              if [ -n "$WHAT_WRONG" ]; then
+                echo "$WHAT_WRONG"
+              else
+                tail -n 60 gradle-build.log
+              fi
+              echo '```'
+              if [ -n "$SUMMARY_TEXT" ]; then
+                echo "### Key error lines"
+                echo '```text'
+                echo "$SUMMARY_TEXT"
+                echo '```'
+              fi
+              echo "Full log is attached below as the **\`gradle-build-log\`** artifact."
+            } >> "$GITHUB_STEP_SUMMARY"
+
+            exit "$BUILD_EXIT"
+          fi
+
+      - name: Upload Gradle failure log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-build-log
+          path: gradle-build.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Locate & verify APK + generate checksum
         id: apk_info
@@ -195,6 +387,28 @@ jobs:
             - **Version:** `${{ steps.apk_info.outputs.version_name }}` (code `${{ steps.apk_info.outputs.version_code }}`)
             - **File Size:** `${{ steps.apk_info.outputs.size_mb }} MB`
             - **SHA-256:** `${{ steps.apk_info.outputs.sha256 }}`
+            - **Firebase `google-services.json` bundled:** `${{ steps.config_check.outputs.has_google_services }}`
 
             ### Permanent Direct Download URL
             `https://github.com/${{ github.repository }}/releases/latest/download/app-debug.apk`
+
+            > Note: If this repository is **private**, sign in to GitHub in your browser before opening the download link, or download the `app-debug-apk` artifact from the Actions tab.
+
+      - name: Write download summary
+        run: |
+          {
+            echo "## ✅ Android Debug APK Ready"
+            echo ""
+            echo "- **Application ID:** \`${{ steps.apk_info.outputs.app_id }}\`"
+            echo "- **Version:** \`${{ steps.apk_info.outputs.version_name }}\` (code \`${{ steps.apk_info.outputs.version_code }}\`)"
+            echo "- **Size:** \`${{ steps.apk_info.outputs.size_mb }} MB\`"
+            echo "- **SHA-256:** \`${{ steps.apk_info.outputs.sha256 }}\`"
+            echo "- **Firebase config bundled:** \`${{ steps.config_check.outputs.has_google_services }}\`"
+            echo ""
+            echo "### Download APK"
+            echo "- [Open GitHub Release (\`${{ steps.rel_tag.outputs.tag }}\`)](https://github.com/${{ github.repository }}/releases/tag/${{ steps.rel_tag.outputs.tag }})"
+            echo "- [Direct APK Download](https://github.com/${{ github.repository }}/releases/latest/download/app-debug.apk)"
+            echo "- Or download the **\`app-debug-apk\`** artifact at the bottom of this page."
+            echo ""
+            echo "> **Private repo note:** Sign in to GitHub in your browser to download directly from Releases."
+          } >> "$GITHUB_STEP_SUMMARY"
