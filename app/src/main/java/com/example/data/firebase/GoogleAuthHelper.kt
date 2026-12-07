@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -29,6 +31,8 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.security.MessageDigest
 
 private const val AUTH_TAG = "Auth"
 
@@ -75,8 +79,24 @@ internal fun resolveDefaultWebClientId(context: Context): String? {
     }
 }
 
+@Suppress("DEPRECATION")
+internal fun getAppSigningSha1(context: Context): String? = runCatching {
+    val pm = context.packageManager
+    val sigBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+            ?: info.signingInfo?.signingCertificateHistory?.firstOrNull()?.toByteArray()
+    } else {
+        pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+            .signatures?.firstOrNull()?.toByteArray()
+    } ?: return@runCatching null
+    MessageDigest.getInstance("SHA-1").digest(sigBytes)
+        .joinToString(":") { "%02X".format(it) }
+}.getOrNull()
+
 /**
  * Silent startup auto sign-in using a single GetGoogleIdOption credential request.
+ * Bounded to 4 seconds so the interactive Google Sign-In button never stays disabled.
  */
 fun attemptAutoSignIn(
     context: Context,
@@ -112,7 +132,10 @@ fun attemptAutoSignIn(
 
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(activity, request).credential
+            val response = withTimeoutOrNull(4_000L) {
+                credentialManager.getCredential(activity, request)
+            }
+            val cred = response?.credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()

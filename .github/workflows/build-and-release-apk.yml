@@ -1,4 +1,4 @@
-name: Build & Publish Android Debug APK
+name: Build & Publish Khazin Bayti Debug APK
 
 on:
   push:
@@ -18,7 +18,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: android-apk-release-${{ github.ref }}
+  group: khazin-bayti-apk-release-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -345,10 +345,10 @@ jobs:
           fi
 
           mkdir -p dist
-          cp "$APK_PATH" dist/app-debug.apk
-          (cd dist && sha256sum app-debug.apk > SHA256SUMS.txt)
+          cp "$APK_PATH" dist/khazin-bayti-debug.apk
+          (cd dist && sha256sum khazin-bayti-debug.apk > SHA256SUMS.txt)
 
-          APK_SIZE_BYTES="$(wc -c < dist/app-debug.apk | tr -d ' ')"
+          APK_SIZE_BYTES="$(wc -c < dist/khazin-bayti-debug.apk | tr -d ' ')"
           APK_SIZE_MB="$(awk "BEGIN {printf \"%.2f\", ${APK_SIZE_BYTES}/1048576}")"
           APK_SHA256="$(cut -d ' ' -f 1 dist/SHA256SUMS.txt)"
 
@@ -367,15 +367,15 @@ jobs:
           SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           APKSIGNER="$(find "$SDK_DIR/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
           if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --print-certs dist/app-debug.apk
+            "$APKSIGNER" verify --print-certs dist/khazin-bayti-debug.apk
           fi
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-debug-apk
+          name: khazin-bayti-debug-apk
           path: |
-            dist/app-debug.apk
+            dist/khazin-bayti-debug.apk
             dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
@@ -398,15 +398,15 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.rel_tag.outputs.tag }}
-          name: "Android Debug APK (${{ steps.apk_info.outputs.version_name }} - ${{ steps.rel_tag.outputs.tag }})"
+          name: "Khazin Bayti Debug APK (${{ steps.apk_info.outputs.version_name }} - ${{ steps.rel_tag.outputs.tag }})"
           make_latest: "true"
           prerelease: false
           fail_on_unmatched_files: true
           files: |
-            dist/app-debug.apk
+            dist/khazin-bayti-debug.apk
             dist/SHA256SUMS.txt
           body: |
-            Automated Android debug APK build from commit `${{ github.sha }}`.
+            Automated **Khazin Bayti (خزين بيتي)** Android debug APK build from commit `${{ github.sha }}`.
 
             - **Application ID:** `${{ steps.apk_info.outputs.app_id }}`
             - **Version:** `${{ steps.apk_info.outputs.version_name }}` (code `${{ steps.apk_info.outputs.version_code }}`)
@@ -416,14 +416,14 @@ jobs:
             - **Signing SHA-1:** `${{ steps.keystore_check.outputs.sha1_colon }}` (matches Firebase: `${{ steps.config_check.outputs.sha1_matches }}`)
 
             ### Permanent Direct Download URL
-            `https://github.com/${{ github.repository }}/releases/latest/download/app-debug.apk`
+            `https://github.com/${{ github.repository }}/releases/latest/download/khazin-bayti-debug.apk`
 
-            > Note: If this repository is **private**, sign in to GitHub in your browser before opening the download link, or download the `app-debug-apk` artifact from the Actions tab.
+            > Note: If this repository is **private**, sign in to GitHub in your browser before opening the download link, or download the `khazin-bayti-debug-apk` artifact from the Actions tab.
 
       - name: Write download summary
         run: |
           {
-            echo "## ✅ Android Debug APK Ready"
+            echo "## ✅ Khazin Bayti (خزين بيتي) Debug APK Ready"
             echo ""
             echo "- **Application ID:** \`${{ steps.apk_info.outputs.app_id }}\`"
             echo "- **Version:** \`${{ steps.apk_info.outputs.version_name }}\` (code \`${{ steps.apk_info.outputs.version_code }}\`)"
@@ -434,8 +434,8 @@ jobs:
             echo ""
             echo "### Download APK"
             echo "- [Open GitHub Release (\`${{ steps.rel_tag.outputs.tag }}\`)](https://github.com/${{ github.repository }}/releases/tag/${{ steps.rel_tag.outputs.tag }})"
-            echo "- [Direct APK Download](https://github.com/${{ github.repository }}/releases/latest/download/app-debug.apk)"
-            echo "- Or download the **\`app-debug-apk\`** artifact at the bottom of this page."
+            echo "- [Direct APK Download](https://github.com/${{ github.repository }}/releases/latest/download/khazin-bayti-debug.apk)"
+            echo "- Or download the **\`khazin-bayti-debug-apk\`** artifact at the bottom of this page."
             echo ""
             if [ "${{ steps.config_check.outputs.has_google_services }}" != "true" ]; then
               echo "> ⚠️ **تنبيه / Warning:** ملف \`app/google-services.json\` غير موجود في هذا البناء. لتفعيل تسجيل الدخول بحساب Google والمزامنة والذكاء الاصطناعي، أضف السر \`GOOGLE_SERVICES_JSON\` (انسخ محتوى \`app/google-services.json\` كما هو) في **GitHub → Settings → Secrets and variables → Actions** ثم أعد تشغيل البناء — أو حمّل APK الجاهز مباشرة من Google AI Studio (**Settings → Generate APK**)."

@@ -150,7 +150,7 @@ fun HomeScreen(
 
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = if (isAr) "مخزون بيتي" else "Bayti Stock",
+                                text = if (isAr) "خزين بيتي" else "Khazin Bayti",
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                                 color = Color.White,
                             )
@@ -671,7 +671,7 @@ private fun FirstMinuteOnboardingCard(
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = if (isArabic) "أهلاً بك في مخزون بيتي" else "Welcome to Bayti Stock",
+                        text = if (isArabic) "أهلاً بك في خزين بيتي" else "Welcome to Khazin Bayti",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )

@@ -149,7 +149,7 @@ fun AssistantScreen(
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isAr) "مساعد مخزون بيتي الذكي" else "Bayti Smart Assistant",
+                        text = if (isAr) "مساعد خزين بيتي الذكي" else "Khazin Bayti Assistant",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = Color.White,
                     )

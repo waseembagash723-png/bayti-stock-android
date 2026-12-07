@@ -53,7 +53,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import com.example.BuildConfig
 import com.example.data.firebase.attemptAutoSignIn
+import com.example.data.firebase.getAppSigningSha1
 import com.example.data.firebase.onGoogleSignInClicked
 import com.example.ui.components.BaytiBrandEmblem
 import com.example.ui.theme.LocalBaytiColors
@@ -161,13 +163,13 @@ fun AuthScreen(
             Spacer(Modifier.height(20.dp))
 
             Text(
-                text = "مخزون بيتي",
+                text = "خزين بيتي",
                 style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.ExtraBold),
                 color = Color.White,
                 textAlign = TextAlign.Center,
             )
             Text(
-                text = "BAYTI STOCK",
+                text = "KHAZIN BAYTI",
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = ext.goldBright,
                 textAlign = TextAlign.Center,
@@ -293,6 +295,16 @@ fun AuthScreen(
                                 scope = scope,
                                 onAuthCancelled = {
                                     signingIn = false
+                                    val shaHint = if (BuildConfig.DEBUG) {
+                                        getAppSigningSha1(context)?.let { "\nSHA-1: $it" }.orEmpty()
+                                    } else {
+                                        ""
+                                    }
+                                    errorMsg = if (isArabic) {
+                                        "لم يكتمل تسجيل الدخول. حاول مرة أخرى، وإذا لم تظهر نافذة حسابات Google فتأكد من مطابقة شهادة التوقيع في Firebase (DEBUG_KEYSTORE_BASE64).$shaHint"
+                                    } else {
+                                        "Sign-in was cancelled. Please try again. If no Google account picker appeared, verify this APK's SHA-1 is registered in Firebase (DEBUG_KEYSTORE_BASE64).$shaHint"
+                                    }
                                 },
                             )
                         },

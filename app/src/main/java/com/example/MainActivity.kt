@@ -194,7 +194,7 @@ private fun DebugCrashRecoveryScreen(
             OutlinedButton(
                 onClick = {
                     val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    cb?.setPrimaryClip(ClipData.newPlainText("BaytiStockCrash", trace))
+                    cb?.setPrimaryClip(ClipData.newPlainText("KhazinBaytiCrash", trace))
                     Toast.makeText(context, "تم نسخ تفاصيل الخطأ", Toast.LENGTH_SHORT).show()
                 },
                 modifier = Modifier

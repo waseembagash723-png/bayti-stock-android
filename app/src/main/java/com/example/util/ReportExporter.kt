@@ -106,7 +106,7 @@ object ReportExporter {
             )
         }
         file.writeText(sb.toString(), Charsets.UTF_8)
-        shareFile(context, file, "text/csv", "Bayti Stock CSV - $householdName")
+        shareFile(context, file, "text/csv", "Khazin Bayti CSV - $householdName")
     }
 
     fun sharePdfReport(
@@ -134,7 +134,7 @@ object ReportExporter {
 
         // Header bar
         canvas.drawRect(0f, 0f, pageWidth.toFloat(), 88f, headerPaint)
-        canvas.drawText("BAYTI STOCK | مخزون بيتي — $householdName", 32f, 40f, titlePaint)
+        canvas.drawText("KHAZIN BAYTI | خزين بيتي — $householdName", 32f, 40f, titlePaint)
         val genDate = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
         canvas.drawText("Report (${report.period.labelEn} / ${report.period.labelAr}) • $genDate", 32f, 64f, subPaint)
 
@@ -177,10 +177,10 @@ object ReportExporter {
 
         doc.finishPage(page)
         val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-        val file = File(exportDir(context), "bayti_stock_report_$stamp.pdf")
+        val file = File(exportDir(context), "khazin_bayti_report_$stamp.pdf")
         FileOutputStream(file).use { doc.writeTo(it) }
         doc.close()
-        shareFile(context, file, "application/pdf", "Bayti Stock Report - $householdName")
+        shareFile(context, file, "application/pdf", "Khazin Bayti Report - $householdName")
     }
 
     fun shareJsonBackup(
@@ -189,7 +189,7 @@ object ReportExporter {
         summaries: List<ProductSummary>,
     ): Result<Unit> = runCatching {
         val root = JSONObject().apply {
-            put("app", "Bayti Stock")
+            put("app", "Khazin Bayti")
             put("household", householdName)
             put("exportedAtEpochMs", System.currentTimeMillis())
             put("products", JSONArray(summaries.map { s ->
@@ -213,9 +213,9 @@ object ReportExporter {
             }))
         }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-        val file = File(exportDir(context), "bayti_stock_backup_$stamp.json")
+        val file = File(exportDir(context), "khazin_bayti_backup_$stamp.json")
         file.writeText(root.toString(2), Charsets.UTF_8)
-        shareFile(context, file, "application/json", "Bayti Stock Backup - $householdName")
+        shareFile(context, file, "application/json", "Khazin Bayti Backup - $householdName")
     }
 
     private fun shareFile(context: Context, file: File, mimeType: String, title: String) {
@@ -273,9 +273,9 @@ object AlertNotificationHelper {
         ensureChannel(context)
         val first = alerts.first()
         val title = if (isArabic) {
-            "مخزون بيتي: ${alerts.size} تنبيهات تحتاج انتباهك"
+            "خزين بيتي: ${alerts.size} تنبيهات تحتاج انتباهك"
         } else {
-            "Bayti Stock: ${alerts.size} alerts need attention"
+            "Khazin Bayti: ${alerts.size} alerts need attention"
         }
         val body = if (isArabic) "${first.titleAr} — ${first.bodyAr}" else "${first.titleEn} — ${first.bodyEn}"
         val notif = NotificationCompat.Builder(context, CHANNEL_ID)
