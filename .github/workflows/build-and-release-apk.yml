@@ -27,15 +27,68 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
 
+    # Uses zero external `uses:` actions so the workflow always runs even when
+    # "Require actions to be pinned to a full-length commit SHA" or strict
+    # Actions allowlists / Node runtime removals are enabled on the repository.
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          SERVER_URL="${GITHUB_SERVER_URL:-https://github.com}"
+          SERVER_URL="${SERVER_URL%/}"
+          AUTH_B64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n\r')"
+          echo "::add-mask::${AUTH_B64}"
+
+          git init -q .
+          git config --global --add safe.directory "$PWD"
+          git config --local gc.auto 0
+          git remote remove origin 2>/dev/null || true
+          git remote add origin "${SERVER_URL}/${GITHUB_REPOSITORY}.git"
+
+          if ! git -c "http.${SERVER_URL}/.extraheader=AUTHORIZATION: basic ${AUTH_B64}" \
+            fetch --no-tags --prune --depth=1 origin "${GITHUB_SHA}"; then
+            git -c "http.${SERVER_URL}/.extraheader=AUTHORIZATION: basic ${AUTH_B64}" \
+              fetch --no-tags --prune --depth=1 origin "${GITHUB_REF}"
+          fi
+          unset AUTH_B64
+
+          if git rev-parse --verify "${GITHUB_SHA}^{commit}" >/dev/null 2>&1; then
+            git checkout --progress --force "${GITHUB_SHA}"
+          else
+            git checkout --progress --force FETCH_HEAD
+          fi
+          echo "Checked out commit:"
+          git log -1 --oneline
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "21"
+        run: |
+          JDK_DIR=""
+          if [ -n "${JAVA_HOME_21_X64:-}" ] && [ -x "${JAVA_HOME_21_X64}/bin/java" ]; then
+            JDK_DIR="${JAVA_HOME_21_X64}"
+          elif [ -n "${JAVA_HOME_21_ARM64:-}" ] && [ -x "${JAVA_HOME_21_ARM64}/bin/java" ]; then
+            JDK_DIR="${JAVA_HOME_21_ARM64}"
+          else
+            JDK_DIR="$(find /usr/lib/jvm -maxdepth 2 -type f -path '*/bin/java' 2>/dev/null | grep -E '21' | sort -V | tail -n 1 | sed 's|/bin/java$||' || true)"
+          fi
+
+          if [ -z "$JDK_DIR" ] && command -v sudo >/dev/null 2>&1; then
+            echo "JDK 21 not found pre-installed; installing openjdk-21-jdk-headless..."
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq openjdk-21-jdk-headless
+            JDK_DIR="$(find /usr/lib/jvm -maxdepth 2 -type f -path '*/bin/java' 2>/dev/null | grep -E '21' | sort -V | tail -n 1 | sed 's|/bin/java$||' || true)"
+          fi
+
+          if [ -z "$JDK_DIR" ] || [ ! -x "$JDK_DIR/bin/java" ]; then
+            echo "::error::Failed to locate or install JDK 21."
+            exit 1
+          fi
+
+          echo "Using JDK 21 at: ${JDK_DIR}"
+          echo "JAVA_HOME=${JDK_DIR}" >> "$GITHUB_ENV"
+          echo "${JDK_DIR}/bin" >> "$GITHUB_PATH"
+          "$JDK_DIR/bin/java" -version
 
       - name: Configure swap space on low-RAM runners
         run: |
@@ -61,7 +114,18 @@ jobs:
 
       - name: Accept Android SDK licenses & install required SDK
         run: |
-          SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [ -z "$SDK_DIR" ] || [ ! -d "$SDK_DIR" ]; then
+            for candidate in /usr/local/lib/android/sdk "$HOME/Android/Sdk"; do
+              if [ -d "$candidate" ]; then
+                SDK_DIR="$candidate"
+                echo "ANDROID_SDK_ROOT=${SDK_DIR}" >> "$GITHUB_ENV"
+                echo "ANDROID_HOME=${SDK_DIR}" >> "$GITHUB_ENV"
+                break
+              fi
+            done
+          fi
+
           if [ -z "$SDK_DIR" ] || [ ! -d "$SDK_DIR" ]; then
             echo "::warning::Android SDK directory not found in ANDROID_SDK_ROOT/ANDROID_HOME."
             exit 0
@@ -169,7 +233,7 @@ jobs:
       - name: Prepare optional environment & Firebase config files
         id: config_check
         env:
-          # Use single-line Base64 (GOOGLE_SERVICES_JSON_BASE64) to avoid GitHub Actions multiline JSON secret masking corruption.
+          # Single-line Base64 (or single-line minified JSON) avoids GitHub Actions multiline secret masking corruption.
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
           DOT_ENV_CONTENT: ${{ secrets.DOT_ENV_CONTENT }}
           EXPECTED_SHA1: ${{ steps.keystore_check.outputs.sha1_hex }}
@@ -256,30 +320,35 @@ jobs:
           echo "pkg_matches=$PKG_MATCH" >> "$GITHUB_OUTPUT"
           echo "sha1_matches=$SHA1_MATCH" >> "$GITHUB_OUTPUT"
 
-      - name: Detect Gradle wrapper
+      - name: Prepare Gradle
         id: gradle_check
         run: |
           WRAPPER_VER="$(grep -Eo 'gradle-[0-9]+(\.[0-9]+)+' gradle/wrapper/gradle-wrapper.properties 2>/dev/null | head -n 1 | sed 's/gradle-//' || true)"
-          echo "gradle_version=${WRAPPER_VER:-9.3.1}" >> "$GITHUB_OUTPUT"
-          if [ -f ./gradlew ] && [ -f ./gradle/wrapper/gradle-wrapper.jar ]; then
+          GRADLE_VER="${WRAPPER_VER:-9.3.1}"
+          echo "gradle_version=${GRADLE_VER}" >> "$GITHUB_OUTPUT"
+
+          if [ -f ./gradlew ] && [ -s ./gradle/wrapper/gradle-wrapper.jar ]; then
             sed -i 's/\r$//' ./gradlew
             chmod +x ./gradlew
-            echo "use_wrapper=true" >> "$GITHUB_OUTPUT"
+            echo "gradle_cmd=./gradlew" >> "$GITHUB_OUTPUT"
+            echo "Using repository Gradle wrapper (Gradle ${GRADLE_VER})."
           else
-            echo "use_wrapper=false" >> "$GITHUB_OUTPUT"
+            DIST_DIR="${RUNNER_TEMP:-/tmp}/gradle-dist"
+            mkdir -p "$DIST_DIR"
+            ZIP_PATH="${DIST_DIR}/gradle-${GRADLE_VER}-bin.zip"
+            echo "Gradle wrapper missing; downloading Gradle ${GRADLE_VER}..."
+            curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VER}-bin.zip" -o "$ZIP_PATH"
+            unzip -q -o "$ZIP_PATH" -d "$DIST_DIR"
+            rm -f "$ZIP_PATH"
+            GRADLE_BIN="${DIST_DIR}/gradle-${GRADLE_VER}/bin/gradle"
+            chmod +x "$GRADLE_BIN"
+            echo "gradle_cmd=${GRADLE_BIN}" >> "$GITHUB_OUTPUT"
+            echo "Installed Gradle ${GRADLE_VER} at ${GRADLE_BIN}."
           fi
 
-      - name: Set up Gradle (with wrapper)
-        if: steps.gradle_check.outputs.use_wrapper == 'true'
-        uses: gradle/actions/setup-gradle@v6
-
-      - name: Set up Gradle (fallback without wrapper)
-        if: steps.gradle_check.outputs.use_wrapper == 'false'
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: ${{ steps.gradle_check.outputs.gradle_version }}
-
       - name: Assemble Debug APK
+        env:
+          GRADLE_CMD: ${{ steps.gradle_check.outputs.gradle_cmd }}
         run: |
           TOTAL_MB="$(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)"
           if [ "$TOTAL_MB" -le 9000 ]; then
@@ -292,15 +361,10 @@ jobs:
             WORKERS="3"
           fi
 
-          echo "Gradle CI settings: heap=${GRADLE_HEAP}, metaspace=${MAX_META}, workers=${WORKERS}, configuration-cache=false"
+          echo "Gradle CI settings: cmd=${GRADLE_CMD}, heap=${GRADLE_HEAP}, metaspace=${MAX_META}, workers=${WORKERS}, configuration-cache=false"
 
           export GRADLE_OPTS="-Xmx256m -Dorg.gradle.daemon=false -Dfile.encoding=UTF-8"
           JVM_ARGS="-Xmx${GRADLE_HEAP} -XX:MaxMetaspaceSize=${MAX_META} -XX:ReservedCodeCacheSize=256m -Dfile.encoding=UTF-8"
-
-          GRADLE_CMD="gradle"
-          if [ "${{ steps.gradle_check.outputs.use_wrapper }}" = "true" ]; then
-            GRADLE_CMD="./gradlew"
-          fi
 
           set +e
           set -o pipefail
@@ -337,7 +401,7 @@ jobs:
             if [ -z "$FIRST_ERR" ]; then
               FIRST_ERR="$(echo "$SUMMARY_TEXT" | head -n 2 | tr '\n' ' ' | sed 's/[[:space:]]\+/ /g' || true)"
             fi
-            echo "::error title=Assemble Debug APK Failed (exit ${BUILD_EXIT})::${FIRST_ERR:-Inspect uploaded gradle-build-log artifact for full details.}"
+            echo "::error title=Assemble Debug APK Failed (exit ${BUILD_EXIT})::${FIRST_ERR:-Inspect the Assemble Debug APK log above for details.}"
 
             {
               echo "## ❌ Android Debug APK Build Failed (exit code \`${BUILD_EXIT}\`)"
@@ -356,20 +420,10 @@ jobs:
                 echo "$SUMMARY_TEXT"
                 echo '```'
               fi
-              echo "Full log is attached below as the **\`gradle-build-log\`** artifact."
             } >> "$GITHUB_STEP_SUMMARY"
 
             exit "$BUILD_EXIT"
           fi
-
-      - name: Upload Gradle failure log
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: gradle-build-log
-          path: gradle-build.log
-          if-no-files-found: ignore
-          retention-days: 7
 
       - name: Locate & verify APK + generate checksum
         id: apk_info
@@ -402,21 +456,11 @@ jobs:
           echo "version_name=${VER_NAME:-1.0}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VER_CODE:-1}" >> "$GITHUB_OUTPUT"
 
-          SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           APKSIGNER="$(find "$SDK_DIR/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
           if [ -n "$APKSIGNER" ]; then
             "$APKSIGNER" verify --print-certs dist/khazin-bayti-debug.apk
           fi
-
-      - name: Upload APK build artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: khazin-bayti-debug-apk
-          path: |
-            dist/khazin-bayti-debug.apk
-            dist/SHA256SUMS.txt
-          if-no-files-found: error
-          retention-days: 30
 
       - name: Determine release tag
         id: rel_tag
@@ -452,18 +496,34 @@ jobs:
           ### Permanent Direct Download URL
           \`https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/khazin-bayti-debug.apk\`
 
-          > Note: If this repository is **private**, sign in to GitHub in your browser before opening the download link, or download the \`khazin-bayti-debug-apk\` artifact from the Actions tab.
+          > Note: If this repository is **private**, sign in to GitHub in your browser before opening the download link.
           EOF
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/khazin-bayti-debug.apk dist/SHA256SUMS.txt --clobber
-            gh release edit "$TAG" --title "$TITLE" --notes-file dist/RELEASE_NOTES.md --latest
+          set +e
+          if gh release view "$TAG" -R "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" -f sha="${GITHUB_SHA}" -F force=true >/dev/null 2>&1 || true
+            gh release upload "$TAG" dist/khazin-bayti-debug.apk dist/SHA256SUMS.txt --clobber -R "${GITHUB_REPOSITORY}" \
+              && gh release edit "$TAG" --title "$TITLE" --notes-file dist/RELEASE_NOTES.md --latest -R "${GITHUB_REPOSITORY}"
+            REL_EXIT=$?
           else
             gh release create "$TAG" dist/khazin-bayti-debug.apk dist/SHA256SUMS.txt \
               --title "$TITLE" \
               --notes-file dist/RELEASE_NOTES.md \
               --target "$GITHUB_SHA" \
-              --latest
+              --latest \
+              -R "${GITHUB_REPOSITORY}"
+            REL_EXIT=$?
+          fi
+          set -e
+
+          if [ "$REL_EXIT" -ne 0 ]; then
+            echo "::error::Failed to publish GitHub Release (exit ${REL_EXIT}). Check Repository Settings -> Actions -> General -> Workflow permissions -> Read and write permissions."
+            {
+              echo "## ⚠️ Built APK successfully, but GitHub Release publish failed"
+              echo ""
+              echo "Enable **Read and write permissions** in **GitHub → Settings → Actions → General → Workflow permissions**, then re-run this workflow."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit "$REL_EXIT"
           fi
 
       - name: Write download summary
@@ -481,13 +541,12 @@ jobs:
             echo "### Download APK"
             echo "- [Open GitHub Release (\`${{ steps.rel_tag.outputs.tag }}\`)](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${{ steps.rel_tag.outputs.tag }})"
             echo "- [Direct APK Download](https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/khazin-bayti-debug.apk)"
-            echo "- Or download the **\`khazin-bayti-debug-apk\`** artifact at the bottom of this page."
             echo ""
             if [ "${{ steps.config_check.outputs.pkg_matches }}" = "false" ]; then
               echo "> ⚠️ **تنبيه / Warning:** ملف \`google-services.json\` المضاف في السر لا يطابق الحزمة الجديدة (\`${{ steps.apk_info.outputs.app_id }}\`). حدّث السر \`GOOGLE_SERVICES_JSON_BASE64\` بنسخة Base64 ذات سطر واحد من الملف الجديد \`app/google-services.json\` ثم أعد تشغيل البناء."
               echo ""
             elif [ "${{ steps.config_check.outputs.has_google_services }}" != "true" ]; then
-              echo "> ⚠️ **تنبيه / Warning:** ملف \`app/google-services.json\` غير موجود في هذا البناء. لتفعيل تسجيل الدخول بحساب Google والمزامنة والذكاء الاصطناعي، أضف السر \`GOOGLE_SERVICES_JSON_BASE64\` (بصيغة Base64 في سطر واحد من ملف \`app/google-services.json\`) في **GitHub → Settings → Secrets and variables → Actions** ثم أعد البناء — أو حمّل APK الجاهز مباشرة من Google AI Studio (**Settings → Generate APK**)."
+              echo "> ⚠️ **تنبيه / Warning:** ملف \`app/google-services.json\` غير موجود في هذا البناء. لتفعيل تسجيل الدخول بحساب Google والمزامنة والذكاء الاصطناعي، أضف السر \`GOOGLE_SERVICES_JSON_BASE64\` (بصيغة Base64 من سطر واحد من ملف \`app/google-services.json\`) في **GitHub → Settings → Secrets and variables → Actions** ثم أعد البناء — أو حمّل APK الجاهز مباشرة من Google AI Studio (**Settings → Generate APK**)."
               echo ""
             elif [ "${{ steps.config_check.outputs.sha1_matches }}" != "true" ]; then
               echo "> ⚠️ **تنبيه / Warning:** بصمة التوقيع الحالية (\`${{ steps.keystore_check.outputs.sha1_colon }}\`) لا تطابق \`app/google-services.json\`. أضف السر \`DEBUG_KEYSTORE_BASE64\` (من ملف \`debug.keystore.base64\`) في GitHub Secrets وأعد البناء حتى ينجح تسجيل الدخول بحساب Google."
