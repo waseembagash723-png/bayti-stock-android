@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
@@ -36,6 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,22 +47,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.domain.engine.ExpirationBucket
 import com.example.domain.engine.MeasurementEngine
 import com.example.domain.model.ProductSummary
-import com.example.ui.components.BaytiCard
 import com.example.ui.components.DepletionPill
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.ProductArtwork
 import com.example.ui.components.StatusPill
-import com.example.ui.components.categoryIcon
-import com.example.ui.components.categoryTint
 import com.example.ui.theme.LocalBaytiColors
 import com.example.ui.viewmodel.BaytiUiState
 
@@ -85,6 +86,7 @@ fun InventoryScreen(
     initialCategoryId: String? = null,
     onOpenProduct: (String) -> Unit,
     onOpenAdd: () -> Unit,
+    onBack: (() -> Unit)? = null,
 ) {
     val isAr = state.isArabic
     val ext = LocalBaytiColors.current
@@ -140,76 +142,80 @@ fun InventoryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(Brush.verticalGradient(listOf(ext.headerEnd, ext.headerStart))),
     ) {
-        // Emerald Header + Search
-        Box(
+        // Deep Emerald Top Header ("قائمة المخزون" — Mockup Phone #7)
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp))
-                .background(Brush.verticalGradient(listOf(ext.headerEnd, ext.headerStart)))
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column {
-                        Text(
-                            text = if (isAr) "قائمة المخزون" else "My Inventory",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = Color.White,
-                        )
-                        Text(
-                            text = if (isAr) "${filtered.size} من ${state.summaries.size} منتج"
-                            else "${filtered.size} of ${state.summaries.size} products",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ext.goldBright,
-                        )
-                    }
-                    Box {
-                        IconButton(
-                            onClick = { sortMenuExpanded = true },
-                            modifier = Modifier.testTag("inventory_sort_button"),
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Rounded.Sort,
-                                contentDescription = if (isAr) "ترتيب" else "Sort",
-                                tint = Color.White,
-                            )
-                        }
-                        DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
-                            InventorySort.entries.forEach { opt ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = if (isAr) opt.ar else opt.en,
-                                            fontWeight = if (opt == sortBy) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (opt == sortBy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                        )
-                                    },
-                                    onClick = {
-                                        sortBy = opt
-                                        sortMenuExpanded = false
-                                    },
+            if (onBack != null) {
+                IconButton(onClick = onBack, modifier = Modifier.size(48.dp).testTag("inventory_back_btn")) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = if (isAr) "رجوع" else "Back", tint = Color.White)
+                }
+            } else {
+                Spacer(Modifier.size(48.dp))
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = if (isAr) "قائمة المخزون" else "Inventory List",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                    color = Color.White,
+                )
+                if (state.summaries.isNotEmpty()) {
+                    Text(
+                        text = if (isAr) "${filtered.size} من ${state.summaries.size} صنف"
+                        else "${filtered.size} of ${state.summaries.size} items",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.goldBright,
+                    )
+                }
+            }
+
+            Box {
+                IconButton(onClick = { sortMenuExpanded = true }, modifier = Modifier.size(48.dp).testTag("inventory_sort_button")) {
+                    Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = if (isAr) "ترتيب" else "Sort", tint = Color.White)
+                }
+                DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
+                    InventorySort.entries.forEach { opt ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (isAr) opt.ar else opt.en,
+                                    fontWeight = if (opt == sortBy) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (opt == sortBy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                 )
-                            }
-                        }
+                            },
+                            onClick = { sortBy = opt; sortMenuExpanded = false },
+                        )
                     }
                 }
+            }
+        }
 
+        // Rounded Soft-White Sheet Canvas (Mockup Phone #7)
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+            color = MaterialTheme.colorScheme.background,
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Pill Search Bar ("ابحث عن منتج...")
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
                         .testTag("inventory_search_input"),
                     placeholder = {
                         Text(
-                            if (isAr) "ابحث بالاسم أو العلامة أو الباركود..." else "Search name, brand, or barcode...",
+                            if (isAr) "ابحث عن منتج..." else "Search for a product...",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -223,125 +229,131 @@ fun InventoryScreen(
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(24.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surface,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        focusedBorderColor = ext.goldBright,
-                        unfocusedBorderColor = Color.Transparent,
+                        focusedBorderColor = ext.vibrantAccent,
+                        unfocusedBorderColor = ext.cardBorder,
                     ),
                 )
-            }
-        }
 
-        // Status filter chips
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(StockStatusFilter.entries) { st ->
-                FilterChip(
-                    selected = statusFilter == st,
-                    onClick = { statusFilter = st },
-                    label = { Text(if (isAr) st.ar else st.en) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                )
-            }
-        }
-
-        // Category + Location chips
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item {
-                FilterChip(
-                    selected = selectedCategory == null,
-                    onClick = { selectedCategory = null },
-                    label = { Text(if (isAr) "كل الفئات" else "All Categories") },
-                )
-            }
-            items(state.allCategories, key = { "cat_${it.id}" }) { cat ->
-                FilterChip(
-                    selected = selectedCategory == cat.id,
-                    onClick = { selectedCategory = if (selectedCategory == cat.id) null else cat.id },
-                    label = { Text(cat.displayName(isAr)) },
-                )
-            }
-        }
-
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item {
-                FilterChip(
-                    selected = selectedLocation == null,
-                    onClick = { selectedLocation = null },
-                    leadingIcon = { Icon(Icons.Rounded.Place, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = { Text(if (isAr) "كل الأماكن" else "All Locations") },
-                )
-            }
-            items(state.allLocations, key = { "loc_${it.id}" }) { loc ->
-                FilterChip(
-                    selected = selectedLocation == loc.id,
-                    onClick = { selectedLocation = if (selectedLocation == loc.id) null else loc.id },
-                    label = { Text(loc.displayName(isAr)) },
-                )
-            }
-        }
-
-        if (filtered.isEmpty()) {
-            EmptyStatePanel(
-                icon = Icons.Rounded.Inventory2,
-                title = if (state.summaries.isEmpty()) {
-                    if (isAr) "مخزون بيتك فارغ حالياً" else "Your Inventory Is Empty"
-                } else {
-                    if (isAr) "لا توجد نتائج مطابقة" else "No Matching Items"
-                },
-                body = if (state.summaries.isEmpty()) {
-                    if (isAr) "ابدأ بتسجيل كل ما في بيتك برسالة واحدة أو بالصوت أو الكاميرا."
-                    else "Start by registering everything in your home with text, voice, or camera."
-                } else {
-                    if (isAr) "جرّب تغيير البحث أو إزالة بعض الفلاتر."
-                    else "Try adjusting your search query or clearing filters."
-                },
-                action = {
-                    if (state.summaries.isEmpty()) {
-                        Button(onClick = onOpenAdd, modifier = Modifier.testTag("inventory_empty_add")) {
-                            Icon(Icons.Rounded.Add, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (isAr) "أضف منتجاتك الآن" else "Add Products Now")
-                        }
-                    } else {
-                        Button(
-                            onClick = {
-                                query = ""
-                                selectedCategory = null
-                                selectedLocation = null
-                                statusFilter = StockStatusFilter.ALL
-                            }
-                        ) {
-                            Text(if (isAr) "إعادة ضبط الفلاتر" else "Reset Filters")
+                // Compact Status + Category Filter Row
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(StockStatusFilter.entries) { st ->
+                        FilterChip(
+                            selected = statusFilter == st,
+                            onClick = { statusFilter = st },
+                            label = { Text(if (isAr) st.ar else st.en) },
+                            shape = RoundedCornerShape(50),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = Color.White,
+                            ),
+                        )
+                    }
+                    if (selectedCategory != null) {
+                        val catLabel = state.allCategories.firstOrNull { it.id == selectedCategory }?.displayName(isAr) ?: selectedCategory.orEmpty()
+                        item {
+                            FilterChip(
+                                selected = true,
+                                onClick = { selectedCategory = null },
+                                label = { Text("$catLabel ×") },
+                                shape = RoundedCornerShape(50),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ext.vibrantAccent,
+                                    selectedLabelColor = Color.White,
+                                ),
+                            )
                         }
                     }
-                },
-            )
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                items(filtered, key = { it.product.id }) { summary ->
-                    InventoryProductCard(
-                        summary = summary,
-                        state = state,
-                        onClick = { onOpenProduct(summary.product.id) },
+                }
+
+                // Category Chips
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    item {
+                        FilterChip(
+                            selected = selectedCategory == null && selectedLocation == null,
+                            onClick = { selectedCategory = null; selectedLocation = null },
+                            label = { Text(if (isAr) "كل الفئات" else "All Categories") },
+                            shape = RoundedCornerShape(50),
+                        )
+                    }
+                    items(state.allCategories, key = { "cat_${it.id}" }) { cat ->
+                        FilterChip(
+                            selected = selectedCategory == cat.id,
+                            onClick = { selectedCategory = if (selectedCategory == cat.id) null else cat.id },
+                            label = { Text(cat.displayName(isAr)) },
+                            shape = RoundedCornerShape(50),
+                        )
+                    }
+                    items(state.allLocations, key = { "loc_${it.id}" }) { loc ->
+                        FilterChip(
+                            selected = selectedLocation == loc.id,
+                            onClick = { selectedLocation = if (selectedLocation == loc.id) null else loc.id },
+                            leadingIcon = { Icon(Icons.Rounded.Place, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                            label = { Text(loc.displayName(isAr)) },
+                            shape = RoundedCornerShape(50),
+                        )
+                    }
+                }
+
+                if (filtered.isEmpty()) {
+                    EmptyStatePanel(
+                        icon = Icons.Rounded.Inventory2,
+                        title = if (state.summaries.isEmpty()) {
+                            if (isAr) "مخزون بيتك فارغ حالياً" else "Your Inventory Is Empty"
+                        } else {
+                            if (isAr) "لا توجد نتائج مطابقة" else "No Matching Items"
+                        },
+                        body = if (state.summaries.isEmpty()) {
+                            if (isAr) "ابدأ بإضافة منتجاتك بالتصوير أو الصوت أو يدوياً."
+                            else "Start adding your products by camera, voice, or manually."
+                        } else {
+                            if (isAr) "جرّب تغيير البحث أو إزالة الفلاتر."
+                            else "Try adjusting your search or clearing filters."
+                        },
+                        action = {
+                            if (state.summaries.isEmpty()) {
+                                Button(onClick = onOpenAdd, modifier = Modifier.testTag("inventory_empty_add")) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (isAr) "أضف منتجاً الآن" else "Add Product Now")
+                                }
+                            } else {
+                                Button(
+                                    onClick = {
+                                        query = ""
+                                        selectedCategory = null
+                                        selectedLocation = null
+                                        statusFilter = StockStatusFilter.ALL
+                                    }
+                                ) {
+                                    Text(if (isAr) "إعادة ضبط الفلاتر" else "Reset Filters")
+                                }
+                            }
+                        },
                     )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(filtered, key = { it.product.id }) { summary ->
+                            MockupInventoryRowCard(
+                                summary = summary,
+                                state = state,
+                                onClick = { onOpenProduct(summary.product.id) },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -349,7 +361,7 @@ fun InventoryScreen(
 }
 
 @Composable
-private fun InventoryProductCard(
+private fun MockupInventoryRowCard(
     summary: ProductSummary,
     state: BaytiUiState,
     onClick: () -> Unit,
@@ -358,36 +370,33 @@ private fun InventoryProductCard(
     val ext = LocalBaytiColors.current
     val p = summary.product
     val cat = state.allCategories.firstOrNull { it.id == p.categoryId }
-    val loc = state.allLocations.firstOrNull { it.id == p.defaultLocationId }
-    val tint = categoryTint(p.categoryId)
 
-    BaytiCard(
+    Surface(
+        onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("product_card_${p.id}"),
-        onClick = onClick,
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, ext.cardBorder),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(52.dp)
-                    .clip(RoundedCornerShape(15.dp))
-                    .background(tint.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    categoryIcon(cat?.iconKey ?: "inventory"),
-                    contentDescription = cat?.displayName(isAr),
-                    tint = tint,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
+            // Crisp 3D product artwork (start/right in RTL — exact Mockup Phone #7)
+            ProductArtwork(
+                nameAr = p.nameAr,
+                nameEn = p.nameEn,
+                categoryId = p.categoryId,
+                iconKey = cat?.iconKey ?: "inventory",
+                contentDescription = p.displayName(isAr),
+                size = 62.dp,
+            )
 
             Column(
                 modifier = Modifier.weight(1f),
@@ -395,38 +404,25 @@ private fun InventoryProductCard(
             ) {
                 Text(
                     text = p.displayName(isAr),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 17.sp,
+                    ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = MeasurementEngine.formatWithUnit(p.currentQuantity, p.unitCode, isAr, state.customUnits),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    if (p.packageCount > 1 || (p.defaultPackageSize > 0.0 && p.defaultPackageSize != p.currentQuantity)) {
-                        Text(
-                            text = "(${p.packageCount} × ${MeasurementEngine.formatQuantity(p.defaultPackageSize)})",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+                Text(
+                    text = MeasurementEngine.formatWithUnit(p.currentQuantity, p.unitCode, isAr, state.customUnits),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary,
+                )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (loc != null) {
-                        Text(
-                            text = loc.displayName(isAr),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    if (summary.prediction.hasPrediction || summary.prediction.isOutOfStock) {
+                        DepletionPill(summary, isAr)
                     }
                     if (summary.nearestExpiryBucket.isUrgent() || summary.nearestExpiryBucket == ExpirationBucket.WITHIN_7_DAYS) {
                         StatusPill(
@@ -438,18 +434,12 @@ private fun InventoryProductCard(
                 }
             }
 
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                DepletionPill(summary, isAr)
-                Icon(
-                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = ext.vibrantAccent,
+                modifier = Modifier.size(28.dp),
+            )
         }
     }
 }

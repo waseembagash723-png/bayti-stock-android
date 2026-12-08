@@ -352,8 +352,8 @@ fun SettingsScreen(
                                         }
                                         IconButton(
                                             onClick = {
-                                                val text = if (isAr) "انضم إلى منزلنا \"${activeHh.name}\" في تطبيق خزين بيتي باستخدام الرمز: ${activeHh.inviteCode}"
-                                                else "Join our household \"${activeHh.name}\" on Khazin Bayti with invite code: ${activeHh.inviteCode}"
+                                                val text = if (isAr) "انضم إلى منزلنا \"${activeHh.name}\" في تطبيق مخزون بيتي باستخدام الرمز: ${activeHh.inviteCode}"
+                                                else "Join our household \"${activeHh.name}\" on Bayti Stock with invite code: ${activeHh.inviteCode}"
                                                 val intent = Intent(Intent.ACTION_SEND).apply {
                                                     type = "text/plain"
                                                     putExtra(Intent.EXTRA_TEXT, text)

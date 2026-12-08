@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -31,8 +34,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
@@ -40,12 +43,9 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material.icons.rounded.TrendingDown
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,28 +62,49 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.domain.engine.MeasurementEngine
-import com.example.domain.model.CatalogDefaults
 import com.example.domain.model.CategoryDef
 import com.example.domain.model.SyncStatus
 import com.example.ui.components.BaytiCard
+import com.example.ui.components.CategoryArtwork
 import com.example.ui.components.DepletionPill
-import com.example.ui.components.QuickActionTile
+import com.example.ui.components.EmeraldGradientButton
+import com.example.ui.components.ProductArtwork
 import com.example.ui.components.SectionHeader
-import com.example.ui.components.categoryIcon
-import com.example.ui.components.categoryTint
 import com.example.ui.theme.LocalBaytiColors
 import com.example.ui.viewmodel.BaytiUiState
 
 enum class AddStartMode { BULK, VOICE, CAMERA, MANUAL }
+
+private data class HomeShowcaseCategory(
+    val id: String,
+    val labelAr: String,
+    val labelEn: String,
+    val drawableRes: Int?,
+    val openSheet: Boolean = false,
+)
+
+private val MockupHomeCategories = listOf(
+    HomeShowcaseCategory("FOOD", "مواد غذائية", "Food", R.drawable.img_cat_food),
+    HomeShowcaseCategory("DRINKS", "مشروبات", "Drinks", R.drawable.img_cat_drinks),
+    HomeShowcaseCategory("CLEANING", "منظفات", "Cleaning", R.drawable.img_cat_cleaning),
+    HomeShowcaseCategory("BATHROOM", "مستلزمات", "Supplies", R.drawable.img_cat_supplies),
+    HomeShowcaseCategory("TOOLS", "أدوات منزلية", "Household", R.drawable.img_cat_household),
+    HomeShowcaseCategory("OTHER", "أخرى", "More", null, openSheet = true),
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,55 +124,74 @@ fun HomeScreen(
     val isAr = state.isArabic
     val ext = LocalBaytiColors.current
     val daily = state.dailyReport
-    val currency = CatalogDefaults.findCurrency(state.activeCurrency).symbol(isAr)
     var showAllCategories by remember { mutableStateOf(false) }
 
     val countsByCategory = remember(state.summaries) {
         state.summaries.groupingBy { it.product.categoryId }.eachCount()
     }
 
+    val totalDailyRate = remember(state.summaries) {
+        state.summaries.sumOf { it.prediction.dailyConsumption.coerceAtLeast(0.0) }
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(bottom = 28.dp),
+        contentPadding = PaddingValues(bottom = 92.dp),
     ) {
-        // Curved Deep Emerald Header matching the brand mockup
+        // Deep Glossy Emerald Top Header + Floating Cardboard-Box Hero Card (Mockup Phone #2)
         item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp))
+                    .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
                     .background(Brush.verticalGradient(listOf(ext.headerEnd, ext.headerStart)))
                     .statusBarsPadding()
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                    .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 20.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    // Top Bar Row
+                    // Top Bar Row: Bell (start in RTL) | مخزون بيتي | Profile (end in RTL)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         IconButton(
-                            onClick = onOpenSettings,
+                            onClick = onOpenAlerts,
                             modifier = Modifier
                                 .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.14f))
-                                .testTag("home_settings_button"),
+                                .testTag("home_alerts_button"),
                         ) {
-                            Icon(
-                                Icons.Rounded.Person,
-                                contentDescription = if (isAr) "الإعدادات والحساب" else "Settings & Account",
-                                tint = Color.White,
-                            )
+                            BadgedBox(
+                                badge = {
+                                    if (state.alerts.isNotEmpty()) {
+                                        Badge(containerColor = Color(0xFFE53935)) {
+                                            Text(
+                                                text = state.alerts.size.coerceAtMost(99).toString(),
+                                                color = Color.White,
+                                                style = MaterialTheme.typography.labelSmall,
+                                            )
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Notifications,
+                                    contentDescription = if (isAr) "التنبيهات" else "Alerts",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(27.dp),
+                                )
+                            }
                         }
 
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = if (isAr) "خزين بيتي" else "Khazin Bayti",
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                text = if (isAr) "مخزون بيتي" else "Bayti Stock",
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 23.sp,
+                                ),
                                 color = Color.White,
                             )
                             Row(
@@ -167,13 +207,13 @@ fun HomeScreen(
                                     syncIcon,
                                     contentDescription = state.syncStatus.name,
                                     tint = ext.goldBright,
-                                    modifier = Modifier.size(14.dp),
+                                    modifier = Modifier.size(13.dp),
                                 )
                                 Text(
-                                    text = state.activeHousehold?.name
-                                        ?: if (isAr) "كل ما تحتاجه في مكان واحد" else "Everything in one place",
+                                    text = if (isAr) "كل ما تحتاجه في مكان واحد"
+                                    else "Everything you need in one place",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.85f),
+                                    color = Color.White.copy(alpha = 0.88f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -181,121 +221,103 @@ fun HomeScreen(
                         }
 
                         IconButton(
-                            onClick = onOpenAlerts,
+                            onClick = onOpenSettings,
                             modifier = Modifier
                                 .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.14f))
-                                .testTag("home_alerts_button"),
+                                .testTag("home_settings_button"),
                         ) {
-                            BadgedBox(
-                                badge = {
-                                    if (state.alerts.isNotEmpty()) {
-                                        Badge(containerColor = ext.statusDanger) {
-                                            Text(
-                                                text = state.alerts.size.coerceAtMost(99).toString(),
-                                                color = Color.White,
-                                                style = MaterialTheme.typography.labelSmall,
-                                            )
-                                        }
-                                    }
-                                }
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF1AA35B))
+                                    .border(1.5.dp, Color.White.copy(alpha = 0.55f), CircleShape),
+                                contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    Icons.Rounded.Notifications,
-                                    contentDescription = if (isAr) "التنبيهات" else "Alerts",
+                                    Icons.Rounded.Person,
+                                    contentDescription = if (isAr) "الإعدادات والحساب" else "Settings & Account",
                                     tint = Color.White,
+                                    modifier = Modifier.size(22.dp),
                                 )
                             }
                         }
                     }
 
-                    // Hero "كم بقي في بيتك؟" Card inside header
-                    Surface(
-                        onClick = { onOpenInventory(null) },
+                    // Glossy Emerald Hero Card ("مجموع المخزون الحالي" + 3D Cardboard Box)
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("home_hero_card"),
-                        shape = RoundedCornerShape(22.dp),
-                        color = Color.White.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, ext.goldBright.copy(alpha = 0.40f)),
+                            .shadow(10.dp, RoundedCornerShape(22.dp), spotColor = Color.Black.copy(alpha = 0.35f))
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(ext.heroCardStart, ext.heroCardEnd)
+                                )
+                            )
+                            .border(
+                                width = 1.dp,
+                                brush = Brush.verticalGradient(
+                                    listOf(Color.White.copy(alpha = 0.42f), Color.White.copy(alpha = 0.08f))
+                                ),
+                                shape = RoundedCornerShape(22.dp),
+                            )
+                            .clickable { onOpenInventory(null) }
+                            .testTag("home_hero_card")
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
                     ) {
                         Row(
-                            modifier = Modifier.padding(18.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_hero_box),
+                                contentDescription = if (isAr) "صندوق المخزون" else "Inventory box",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(84.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
                                 Text(
                                     text = if (isAr) "مجموع المخزون الحالي" else "Current Home Stock",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Color.White.copy(alpha = 0.88f),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White.copy(alpha = 0.94f),
                                 )
                                 Row(
                                     verticalAlignment = Alignment.Bottom,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
-                                        text = daily.totalProducts.toString(),
-                                        style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = Color.White,
+                                        text = if (isAr) "صنف" else "items",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = Color.White.copy(alpha = 0.90f),
+                                        modifier = Modifier.padding(bottom = 7.dp),
                                     )
                                     Text(
-                                        text = if (isAr) "صنف  •  ${daily.totalOpenPackages} عبوة"
-                                        else "items  •  ${daily.totalOpenPackages} pkgs",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = ext.goldBright,
-                                        modifier = Modifier.padding(bottom = 6.dp),
+                                        text = daily.totalProducts.toString(),
+                                        style = MaterialTheme.typography.displayMedium.copy(
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 44.sp,
+                                        ),
+                                        color = Color.White,
                                     )
                                 }
-                                Text(
-                                    text = if (isAr) "إنفاق الشهر: ${MeasurementEngine.formatQuantity(daily.spentThisMonth, 2)} $currency"
-                                    else "Monthly spend: ${MeasurementEngine.formatQuantity(daily.spentThisMonth, 2)} $currency",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.80f),
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(62.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(ext.goldBright.copy(alpha = 0.22f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Inventory2,
-                                    contentDescription = null,
-                                    tint = ext.goldBright,
-                                    modifier = Modifier.size(34.dp),
-                                )
+                                if (daily.totalOpenPackages > 0) {
+                                    Text(
+                                        text = if (isAr) "${daily.totalOpenPackages} عبوة نشطة"
+                                        else "${daily.totalOpenPackages} active packages",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.goldBright,
+                                    )
+                                }
                             }
                         }
                     }
-
-                    // Dual Metric Pills (mock-up inspired)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        HeroStatMiniCard(
-                            modifier = Modifier.weight(1f),
-                            label = if (isAr) "يكفي بمتوسط" else "Avg. Coverage",
-                            value = daily.averageCoverageDays?.let {
-                                if (isAr) "$it يوم" else "$it days"
-                            } ?: if (isAr) "غير محسوب" else "No rate",
-                            icon = Icons.Rounded.CalendarMonth,
-                            tint = ext.vibrantAccent,
-                        )
-                        HeroStatMiniCard(
-                            modifier = Modifier.weight(1f),
-                            label = if (isAr) "عمليات اليوم" else "Consumed Today",
-                            value = if (isAr) "${daily.consumedTodayCount} استهلاك" else "${daily.consumedTodayCount} logged",
-                            icon = Icons.Rounded.TrendingDown,
-                            tint = ext.gold,
-                        )
-                    }
-
-                    Spacer(Modifier.height(2.dp))
                 }
             }
         }
@@ -330,158 +352,306 @@ fun HomeScreen(
             }
         }
 
-        // Search Bar Shortcut -> Inventory
+        // Dual Soft Metric Cards ("المستهلك اليومي" + "يكفي لمدة" with green calendar icon — Mockup Phone #2)
         item {
-            Surface(
-                onClick = { onOpenInventory(null) },
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                    .height(52.dp)
-                    .testTag("home_search_bar"),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, ext.cardBorder),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                Surface(
+                    onClick = onOpenQuickConsume,
+                    modifier = Modifier.weight(1f).height(94.dp).testTag("home_metric_daily"),
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 2.dp,
+                    border = BorderStroke(1.dp, ext.cardBorder),
                 ) {
-                    Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        text = if (isAr) "ابحث عن أي منتج في بيتك..." else "Search for any item at home...",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-
-        // First-Minute Experience Card (Section 3: prominent when empty or not dismissed)
-        if (state.summaries.isEmpty() || !state.prefs.seenFirstMinuteBanner) {
-            item {
-                FirstMinuteOnboardingCard(
-                    isArabic = isAr,
-                    showDismiss = state.summaries.isNotEmpty(),
-                    onDismiss = onDismissFirstMinute,
-                    onOpenAdd = onOpenAdd,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                )
-            }
-        }
-
-        // Quick Actions (6 core workflows)
-        item {
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                SectionHeader(title = if (isAr) "إجراءات سريعة" else "Quick Actions")
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    QuickActionTile(
-                        title = if (isAr) "سجّل كل ما في بيتي" else "Register All Items",
-                        subtitle = if (isAr) "إدخال شامل ذكي" else "Bulk AI entry",
-                        icon = Icons.Rounded.AutoAwesome,
-                        tint = MaterialTheme.colorScheme.primary,
-                        highlighted = true,
-                        onClick = { onOpenAdd(AddStartMode.BULK) },
-                        modifier = Modifier.weight(1f).testTag("qa_bulk_add"),
-                    )
-                    QuickActionTile(
-                        title = if (isAr) "اسأل مساعد بيتي" else "Ask Bayti AI",
-                        subtitle = if (isAr) "كم بقي؟ وكم يكفي؟" else "Live stock chat",
-                        icon = Icons.Rounded.SmartToy,
-                        tint = ext.vibrantAccent,
-                        onClick = onOpenAssistant,
-                        modifier = Modifier.weight(1f).testTag("qa_assistant"),
-                    )
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    QuickActionTile(
-                        title = if (isAr) "تصوير وباركود" else "Camera & Barcode",
-                        subtitle = if (isAr) "منتج أو فاتورة" else "Scan items & receipts",
-                        icon = Icons.Rounded.CameraAlt,
-                        tint = ext.gold,
-                        onClick = { onOpenAdd(AddStartMode.CAMERA) },
-                        modifier = Modifier.weight(1f).testTag("qa_camera"),
-                    )
-                    QuickActionTile(
-                        title = if (isAr) "استهلاك اليوم السريع" else "Quick Consume",
-                        subtitle = if (isAr) "خصم بضغطة أو صوت" else "1-tap or voice log",
-                        icon = Icons.Rounded.RemoveCircleOutline,
-                        tint = ext.statusDanger,
-                        onClick = onOpenQuickConsume,
-                        modifier = Modifier.weight(1f).testTag("qa_quick_consume"),
-                    )
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    QuickActionTile(
-                        title = if (isAr) "إضافة يدوية" else "Add Manually",
-                        subtitle = if (isAr) "عبوات وصلاحية" else "Packages & expiry",
-                        icon = Icons.Rounded.AddCircle,
-                        tint = ext.statusInfo,
-                        onClick = { onOpenAdd(AddStartMode.MANUAL) },
-                        modifier = Modifier.weight(1f).testTag("qa_manual"),
-                    )
-                    QuickActionTile(
-                        title = if (isAr) "قائمة المشتريات" else "Shopping List",
-                        subtitle = if (isAr) "${state.shoppingSuggestions.size} مقترح ذكي"
-                        else "${state.shoppingSuggestions.size} smart picks",
-                        icon = Icons.Rounded.ShoppingCart,
-                        tint = MaterialTheme.colorScheme.primary,
-                        onClick = onOpenShopping,
-                        modifier = Modifier.weight(1f).testTag("qa_shopping"),
-                    )
-                }
-            }
-        }
-
-        // Categories Grid Preview (6 tiles + All Categories sheet)
-        item {
-            val previewCats = remember(state.allCategories, countsByCategory) {
-                state.allCategories.sortedByDescending { countsByCategory[it.id] ?: 0 }.take(6)
-            }
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                SectionHeader(
-                    title = if (isAr) "الفئات المنزلية" else "Categories",
-                    actionLabel = if (isAr) "عرض الكل (${state.allCategories.size})" else "See All (${state.allCategories.size})",
-                    onAction = { showAllCategories = true },
-                )
-                for (rowChunk in previewCats.chunked(3)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
                     ) {
-                        rowChunk.forEach { cat ->
-                            CategoryTileCard(
-                                cat = cat,
-                                count = countsByCategory[cat.id] ?: 0,
-                                isArabic = isAr,
-                                onClick = { onOpenInventory(cat.id) },
-                                modifier = Modifier.weight(1f),
+                        Text(
+                            text = if (isAr) "المستهلك اليومي" else "Daily Usage",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            val primaryValue = if (totalDailyRate > 0.0) {
+                                MeasurementEngine.formatQuantity(totalDailyRate, 1)
+                            } else {
+                                daily.consumedTodayCount.toString()
+                            }
+                            Text(
+                                text = primaryValue,
+                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = if (totalDailyRate > 0.0) {
+                                    if (isAr) "وحدة/يوم" else "unit/d"
+                                } else {
+                                    if (isAr) "اليوم" else "today"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 5.dp),
+                                maxLines = 1,
                             )
                         }
-                        repeat(3 - rowChunk.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+
+                Surface(
+                    onClick = { onOpenInventory(null) },
+                    modifier = Modifier.weight(1f).height(94.dp).testTag("home_metric_coverage"),
+                    shape = RoundedCornerShape(20.dp),
+                    color = ext.metricTileBg,
+                    shadowElevation = 2.dp,
+                    border = BorderStroke(1.dp, ext.cardBorder),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = if (isAr) "يكفي لمدة" else "Lasts For",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.CalendarMonth,
+                                contentDescription = null,
+                                tint = ext.vibrantAccent,
+                                modifier = Modifier.size(24.dp),
+                            )
+                            Text(
+                                text = daily.averageCoverageDays?.let {
+                                    if (isAr) "$it يوم" else "$it days"
+                                } ?: if (isAr) "— يوم" else "— days",
+                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Daily Home Report Summary ("ملخص منزلك اليوم")
+        // Clean Pill Search Bar ("البحث عن منتج..." — Mockup Phone #2)
+        item {
+            Surface(
+                onClick = { onOpenInventory(null) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .height(52.dp)
+                    .testTag("home_search_bar"),
+                shape = RoundedCornerShape(26.dp),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 1.dp,
+                border = BorderStroke(1.dp, ext.cardBorder),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = if (isAr) "البحث عن منتج..." else "Search for a product...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Icon(
+                        Icons.Rounded.Search,
+                        contentDescription = if (isAr) "بحث" else "Search",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
+        // Signature 3×2 Category Grid with Crisp 3D Illustrations (Mockup Phone #2)
+        item {
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                for (rowChunk in MockupHomeCategories.chunked(3)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        rowChunk.forEach { item ->
+                            val count = if (item.openSheet) state.summaries.size else (countsByCategory[item.id] ?: 0)
+                            Surface(
+                                onClick = {
+                                    if (item.openSheet) showAllCategories = true
+                                    else onOpenInventory(item.id)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(114.dp)
+                                    .testTag("home_cat_${item.id.lowercase()}"),
+                                shape = RoundedCornerShape(22.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                shadowElevation = 2.dp,
+                                border = BorderStroke(1.dp, ext.cardBorder),
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    if (item.drawableRes != null) {
+                                        Image(
+                                            painter = painterResource(id = item.drawableRes),
+                                            contentDescription = if (isAr) item.labelAr else item.labelEn,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.size(56.dp),
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(50.dp)
+                                                .clip(CircleShape)
+                                                .background(ext.metricTileBg),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.MoreHoriz,
+                                                contentDescription = if (isAr) item.labelAr else item.labelEn,
+                                                tint = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.size(30.dp),
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = if (isAr) item.labelAr else item.labelEn,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                    if (count > 0 && !item.openSheet) {
+                                        Text(
+                                            text = if (isAr) "$count صنف" else "$count",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+
+        // Compact horizontal smart action strip (keeps above-the-fold identical to mockup!)
+        item {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item {
+                    CompactActionPill(
+                        label = if (isAr) "إضافة منتج" else "Add Item",
+                        icon = Icons.Rounded.AddCircle,
+                        primary = true,
+                        onClick = { onOpenAdd(AddStartMode.MANUAL) },
+                        modifier = Modifier.testTag("qa_manual"),
+                    )
+                }
+                item {
+                    CompactActionPill(
+                        label = if (isAr) "تسجيل شامل ذكي" else "Bulk AI",
+                        icon = Icons.Rounded.AutoAwesome,
+                        onClick = { onOpenAdd(AddStartMode.BULK) },
+                        modifier = Modifier.testTag("qa_bulk_add"),
+                    )
+                }
+                item {
+                    CompactActionPill(
+                        label = if (isAr) "اسأل مساعد بيتي" else "Bayti AI",
+                        icon = Icons.Rounded.SmartToy,
+                        onClick = onOpenAssistant,
+                        modifier = Modifier.testTag("qa_assistant"),
+                    )
+                }
+                item {
+                    CompactActionPill(
+                        label = if (isAr) "المشتريات" else "Shopping",
+                        icon = Icons.Rounded.ShoppingCart,
+                        onClick = onOpenShopping,
+                        modifier = Modifier.testTag("qa_shopping"),
+                    )
+                }
+                item {
+                    CompactActionPill(
+                        label = if (isAr) "تصوير وباركود" else "Camera",
+                        icon = Icons.Rounded.CameraAlt,
+                        onClick = { onOpenAdd(AddStartMode.CAMERA) },
+                        modifier = Modifier.testTag("qa_camera"),
+                    )
+                }
+                item {
+                    CompactActionPill(
+                        label = if (isAr) "استهلاك سريع" else "Quick Use",
+                        icon = Icons.Rounded.RemoveCircleOutline,
+                        onClick = onOpenQuickConsume,
+                        modifier = Modifier.testTag("qa_quick_consume"),
+                    )
+                }
+            }
+        }
+
+        // First-Minute Onboarding Card when empty or not dismissed
+        if (state.summaries.isEmpty() || !state.prefs.seenFirstMinuteBanner) {
+            item {
+                Spacer(Modifier.height(16.dp))
+                FirstMinuteOnboardingCard(
+                    isArabic = isAr,
+                    showDismiss = state.summaries.isNotEmpty(),
+                    onDismiss = onDismissFirstMinute,
+                    onOpenAdd = onOpenAdd,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
+        }
+
+        // Needs Attention & Daily Summary (real user inventory)
         if (state.summaries.isNotEmpty()) {
             item {
                 Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     SectionHeader(
                         title = if (isAr) "ملخص منزلك اليوم" else "Today's Home Summary",
-                        actionLabel = if (isAr) "التنبيهات (${state.alerts.size})" else "Alerts (${state.alerts.size})",
-                        onAction = onOpenAlerts,
+                        actionLabel = if (isAr) "قائمة المخزون ←" else "View All",
+                        onAction = { onOpenInventory(null) },
                     )
                     BaytiCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
@@ -492,26 +662,10 @@ fun HomeScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                MiniSummaryKpi(
-                                    label = if (isAr) "أُضيف اليوم" else "Added",
-                                    value = daily.addedTodayCount.toString(),
-                                    color = ext.statusOk,
-                                )
-                                MiniSummaryKpi(
-                                    label = if (isAr) "منخفض" else "Low",
-                                    value = daily.lowStockCount.toString(),
-                                    color = ext.statusWarn,
-                                )
-                                MiniSummaryKpi(
-                                    label = if (isAr) "قرب انتهاؤه" else "Expiring",
-                                    value = daily.expiringSoonCount.toString(),
-                                    color = ext.statusWarn,
-                                )
-                                MiniSummaryKpi(
-                                    label = if (isAr) "نفد / منتهي" else "Critical",
-                                    value = (daily.outOfStockCount + daily.expiredCount).toString(),
-                                    color = ext.statusDanger,
-                                )
+                                MiniSummaryKpi(if (isAr) "أُضيف اليوم" else "Added", daily.addedTodayCount.toString(), ext.statusOk)
+                                MiniSummaryKpi(if (isAr) "منخفض" else "Low", daily.lowStockCount.toString(), ext.statusWarn)
+                                MiniSummaryKpi(if (isAr) "قرب انتهاؤه" else "Expiring", daily.expiringSoonCount.toString(), ext.statusWarn)
+                                MiniSummaryKpi(if (isAr) "نفد / منتهي" else "Critical", (daily.outOfStockCount + daily.expiredCount).toString(), ext.statusDanger)
                             }
 
                             if (daily.attentionProducts.isNotEmpty()) {
@@ -522,16 +676,25 @@ fun HomeScreen(
                                 )
                                 daily.attentionProducts.take(4).forEach { summary ->
                                     val p = summary.product
+                                    val cat = state.allCategories.firstOrNull { it.id == p.categoryId }
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(ext.metricTileBg)
                                             .clickable { onOpenProduct(p.id) }
                                             .padding(horizontal = 12.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
+                                        ProductArtwork(
+                                            nameAr = p.nameAr,
+                                            nameEn = p.nameEn,
+                                            categoryId = p.categoryId,
+                                            iconKey = cat?.iconKey ?: "inventory",
+                                            contentDescription = p.displayName(isAr),
+                                            size = 38.dp,
+                                        )
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = p.displayName(isAr),
@@ -556,34 +719,55 @@ fun HomeScreen(
         }
     }
 
+    // "جميع الفئات / All Categories" Rich Deep-Emerald Bottom Sheet (Matches bottom-right mockup card!)
     if (showAllCategories) {
         ModalBottomSheet(
             onDismissRequest = { showAllCategories = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = ext.headerEnd,
+            dragHandle = {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 12.dp, bottom = 6.dp)
+                        .width(42.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.35f))
+                )
+            },
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .background(Brush.verticalGradient(listOf(ext.headerEnd, ext.headerStart)))
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text(
-                    text = if (isAr) "جميع الفئات المنزلية" else "All Categories",
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = if (isAr) "جميع الفئات" else "All Categories",
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = Color.White,
+                    )
+                    Text(
+                        text = if (isAr) "All Categories (${state.allCategories.size})" else "${state.allCategories.size} Categories",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.80f),
+                    )
+                }
+
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(3),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(440.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(bottom = 28.dp),
                 ) {
                     items(state.allCategories, key = { it.id }) { cat ->
-                        CategoryTileCard(
+                        AllCategorySheetCard(
                             cat = cat,
                             count = countsByCategory[cat.id] ?: 0,
                             isArabic = isAr,
@@ -600,49 +784,39 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HeroStatMiniCard(
+private fun CompactActionPill(
     label: String,
-    value: String,
     icon: ImageVector,
-    tint: Color,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    primary: Boolean = false,
 ) {
+    val ext = LocalBaytiColors.current
     Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 2.dp,
+        onClick = onClick,
+        modifier = modifier.height(48.dp),
+        shape = RoundedCornerShape(24.dp),
+        color = if (primary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+        border = if (primary) null else BorderStroke(1.dp, ext.cardBorder),
+        shadowElevation = if (primary) 3.dp else 1.dp,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(tint.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    value,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Icon(
+                icon,
+                contentDescription = label,
+                tint = if (primary) Color.White else ext.vibrantAccent,
+                modifier = Modifier.size(19.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = if (primary) Color.White else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -658,7 +832,7 @@ private fun FirstMinuteOnboardingCard(
     val ext = LocalBaytiColors.current
     BaytiCard(
         modifier = modifier.fillMaxWidth(),
-        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
@@ -669,15 +843,15 @@ private fun FirstMinuteOnboardingCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top,
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
-                        text = if (isArabic) "أهلاً بك في خزين بيتي" else "Welcome to Khazin Bayti",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        text = if (isArabic) "أهلاً بك في مخزون بيتي" else "Welcome to Bayti Stock",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                     Text(
-                        text = if (isArabic) "دعنا نتعرف على الأشياء الموجودة في منزلك."
-                        else "Let's get to know everything inside your home.",
+                        text = if (isArabic) "كم بقي في بيتي؟ وكم سيكفيني؟ ابدأ بتسجيل أغراضك في ثوانٍ."
+                        else "Let's register everything inside your home in seconds.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                     )
@@ -689,50 +863,26 @@ private fun FirstMinuteOnboardingCard(
                 }
             }
 
-            // Primary featured CTA: "سجّل كل ما في بيتي"
-            Button(
+            EmeraldGradientButton(
                 onClick = { onOpenAdd(AddStartMode.BULK) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("first_minute_register_all_button"),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                height = 50.dp,
+                cornerRadius = 16.dp,
+                modifier = Modifier.fillMaxWidth().testTag("first_minute_register_all_button"),
             ) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = ext.goldBright)
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = ext.goldBright, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = if (isArabic) "سجّل كل ما في بيتي" else "Register Everything in My Home",
+                    color = Color.White,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 )
             }
 
-            // 4 Large First-Minute Options: Speak, Write, Photograph, Add Manually
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FirstMinuteChip(
-                    label = if (isArabic) "تحدّث" else "Speak",
-                    icon = Icons.Rounded.Mic,
-                    onClick = { onOpenAdd(AddStartMode.VOICE) },
-                    modifier = Modifier.weight(1f).testTag("first_min_speak"),
-                )
-                FirstMinuteChip(
-                    label = if (isArabic) "اكتب" else "Write",
-                    icon = Icons.Rounded.EditNote,
-                    onClick = { onOpenAdd(AddStartMode.BULK) },
-                    modifier = Modifier.weight(1f).testTag("first_min_write"),
-                )
-                FirstMinuteChip(
-                    label = if (isArabic) "صوّر" else "Photo",
-                    icon = Icons.Rounded.CameraAlt,
-                    onClick = { onOpenAdd(AddStartMode.CAMERA) },
-                    modifier = Modifier.weight(1f).testTag("first_min_photo"),
-                )
-                FirstMinuteChip(
-                    label = if (isArabic) "يدوياً" else "Manual",
-                    icon = Icons.Rounded.AddCircle,
-                    onClick = { onOpenAdd(AddStartMode.MANUAL) },
-                    modifier = Modifier.weight(1f).testTag("first_min_manual"),
-                )
+                FirstMinuteChip(if (isArabic) "تحدّث" else "Speak", Icons.Rounded.Mic, { onOpenAdd(AddStartMode.VOICE) }, Modifier.weight(1f).testTag("first_min_speak"))
+                FirstMinuteChip(if (isArabic) "اكتب" else "Write", Icons.Rounded.EditNote, { onOpenAdd(AddStartMode.BULK) }, Modifier.weight(1f).testTag("first_min_write"))
+                FirstMinuteChip(if (isArabic) "صوّر" else "Photo", Icons.Rounded.CameraAlt, { onOpenAdd(AddStartMode.CAMERA) }, Modifier.weight(1f).testTag("first_min_photo"))
+                FirstMinuteChip(if (isArabic) "يدوياً" else "Manual", Icons.Rounded.AddCircle, { onOpenAdd(AddStartMode.MANUAL) }, Modifier.weight(1f).testTag("first_min_manual"))
             }
         }
     }
@@ -747,7 +897,7 @@ private fun FirstMinuteChip(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.height(68.dp),
+        modifier = modifier.height(64.dp),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, LocalBaytiColors.current.cardBorder),
@@ -757,56 +907,51 @@ private fun FirstMinuteChip(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.height(4.dp))
+            Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(21.dp))
+            Spacer(Modifier.height(3.dp))
             Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 @Composable
-private fun CategoryTileCard(
+private fun AllCategorySheetCard(
     cat: CategoryDef,
     count: Int,
     isArabic: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    val tint = categoryTint(cat.id)
-    BaytiCard(modifier = modifier, onClick = onClick) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().height(112.dp),
+        shape = RoundedCornerShape(20.dp),
+        color = Color.White,
+        shadowElevation = 4.dp,
+    ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(tint.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    categoryIcon(cat.iconKey),
-                    contentDescription = cat.displayName(isArabic),
-                    tint = tint,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
+            CategoryArtwork(
+                categoryId = cat.id,
+                iconKey = cat.iconKey,
+                contentDescription = cat.displayName(isArabic),
+                size = 50.dp,
+            )
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = cat.displayName(isArabic),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = Color(0xFF112218),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
             )
             Text(
                 text = if (isArabic) "$count صنف" else "$count items",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (count > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = if (count > 0) Color(0xFF0E7D45) else Color(0xFF6B7B72),
             )
         }
     }
@@ -815,7 +960,7 @@ private fun CategoryTileCard(
 @Composable
 private fun MiniSummaryKpi(label: String, value: String, color: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = color)
+        Text(value, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold), color = color)
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

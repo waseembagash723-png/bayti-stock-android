@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Khazin Bayti</string>
+    <string name="app_name">Bayti Stock</string>
     <string name="notification_channel_expiry_name">Stock &amp; Expiry Alerts</string>
     <string name="notification_channel_expiry_desc">Reminders for low stock and expiring household products</string>
 </resources>

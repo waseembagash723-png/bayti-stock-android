@@ -9,7 +9,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -29,23 +33,21 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -61,12 +63,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,19 +78,18 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.ai.CameraAnalysisMode
 import com.example.data.remote.BarcodeLookupResult
-import com.example.domain.engine.ArabicNumberParser
 import com.example.domain.engine.MeasurementEngine
-import com.example.domain.engine.PackageCalculator
-import com.example.domain.engine.UnitDimension
 import com.example.domain.model.DraftInventoryItem
 import com.example.ui.components.BaytiCard
+import com.example.ui.components.CameraScannerBracketsOverlay
+import com.example.ui.components.EmeraldGradientButton
 import com.example.ui.theme.LocalBaytiColors
 import com.example.ui.viewmodel.AiTaskState
 import com.example.ui.viewmodel.BaytiUiState
 import com.example.ui.viewmodel.BaytiViewModel
-import com.example.util.DateFormats
 import com.example.util.SpeechCaptureController
 import java.io.File
 
@@ -94,8 +97,9 @@ import java.io.File
 fun AddHubScreen(
     state: BaytiUiState,
     viewModel: BaytiViewModel,
-    initialMode: AddStartMode = AddStartMode.BULK,
+    initialMode: AddStartMode = AddStartMode.MANUAL,
     onSavedNavigateInventory: () -> Unit,
+    onBack: (() -> Unit)? = null,
 ) {
     val isAr = state.isArabic
     val ext = LocalBaytiColors.current
@@ -140,7 +144,6 @@ fun AddHubScreen(
         if (ok) startVoice() else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    // Camera & Photo Picker states
     var camMode by remember { mutableStateOf(CameraAnalysisMode.SINGLE_OR_MULTI_PRODUCTS) }
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
@@ -162,8 +165,10 @@ fun AddHubScreen(
     val takePictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
         if (saved && pendingCameraUri != null) {
             selectedImageUri = pendingCameraUri
-            decodeScaledBitmap(pendingCameraUri!!)?.let { bmp ->
-                viewModel.analyzeCameraPhoto(bmp, camMode)
+            if (activeMode == AddStartMode.CAMERA) {
+                decodeScaledBitmap(pendingCameraUri!!)?.let { bmp ->
+                    viewModel.analyzeCameraPhoto(bmp, camMode)
+                }
             }
         }
     }
@@ -180,192 +185,246 @@ fun AddHubScreen(
         }
     }
 
+    fun launchCameraCapture() {
+        val ok = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (ok) {
+            val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+            val file = File(dir, "capture_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            pendingCameraUri = uri
+            takePictureLauncher.launch(uri)
+        } else {
+            camPermLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
     // Zero-permission Android Photo Picker (Google Play policy compliant)
     val photoPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             selectedImageUri = uri
-            decodeScaledBitmap(uri)?.let { bmp ->
-                viewModel.analyzeCameraPhoto(bmp, camMode)
+            if (activeMode == AddStartMode.CAMERA) {
+                decodeScaledBitmap(uri)?.let { bmp ->
+                    viewModel.analyzeCameraPhoto(bmp, camMode)
+                }
             }
         }
+    }
+
+    fun launchGalleryPicker() {
+        photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(Brush.verticalGradient(listOf(ext.headerEnd, ext.headerStart))),
     ) {
-        // Curved Emerald Header with 4-mode tiles matching mockup
-        Box(
+        // Deep Emerald Top Bar ("إضافة منتج جديد" — Mockup Phone #3)
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-                .background(Brush.verticalGradient(listOf(ext.headerEnd, ext.headerStart)))
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = if (isAr) "إضافة وتسجيل المخزون" else "Add & Register Stock",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White,
-                )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AddModeTile(
-                        label = if (isAr) "شامل ذكي" else "Bulk AI",
-                        icon = Icons.Rounded.AutoAwesome,
-                        selected = activeMode == AddStartMode.BULK,
-                        onClick = { activeMode = AddStartMode.BULK },
-                        modifier = Modifier.weight(1f).testTag("add_tab_bulk"),
-                    )
-                    AddModeTile(
-                        label = if (isAr) "صوت" else "Voice",
-                        icon = Icons.Rounded.Mic,
-                        selected = activeMode == AddStartMode.VOICE,
-                        onClick = { activeMode = AddStartMode.VOICE },
-                        modifier = Modifier.weight(1f).testTag("add_tab_voice"),
-                    )
-                    AddModeTile(
-                        label = if (isAr) "تصوير" else "Camera",
-                        icon = Icons.Rounded.CameraAlt,
-                        selected = activeMode == AddStartMode.CAMERA,
-                        onClick = { activeMode = AddStartMode.CAMERA },
-                        modifier = Modifier.weight(1f).testTag("add_tab_camera"),
-                    )
-                    AddModeTile(
-                        label = if (isAr) "يدوياً" else "Manual",
-                        icon = Icons.Rounded.EditNote,
-                        selected = activeMode == AddStartMode.MANUAL,
-                        onClick = { activeMode = AddStartMode.MANUAL },
-                        modifier = Modifier.weight(1f).testTag("add_tab_manual"),
-                    )
+            if (onBack != null) {
+                IconButton(onClick = onBack, modifier = Modifier.size(48.dp).testTag("add_back_btn")) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = if (isAr) "رجوع" else "Back", tint = Color.White)
                 }
+            } else {
+                Spacer(Modifier.size(48.dp))
             }
+
+            Text(
+                text = if (isAr) "إضافة منتج جديد" else "Add New Product",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                color = Color.White,
+            )
+
+            Spacer(Modifier.size(48.dp))
         }
 
-        LazyColumn(
+        // Crisp Rounded White-Cream Sheet Body (Mockup Phone #3)
+        Surface(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color = MaterialTheme.colorScheme.background,
         ) {
-            when (activeMode) {
-                AddStartMode.BULK -> {
-                    item {
-                        BulkTextEntryCard(
-                            isArabic = isAr,
-                            bulkIsConsume = bulkIsConsume,
-                            onToggleType = { bulkIsConsume = it },
-                            text = bulkText,
-                            onTextChange = { bulkText = it },
-                            isListening = isListening,
-                            speechError = speechError,
-                            onToggleMic = ::toggleMic,
-                            aiState = if (bulkIsConsume) state.actionsAiState else state.bulkAiState,
-                            onAnalyze = {
-                                if (bulkIsConsume) viewModel.extractBatchActions(bulkText)
-                                else viewModel.extractBulkInventory(bulkText)
-                            },
-                        )
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                // 3 Large White Mode Cards matching mockup Phone #3 ("يدوياً" | "صوت" | "تصوير")
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            MockupAddModeCard(
+                                label = if (isAr) "يدوياً" else "Manual",
+                                icon = Icons.Rounded.TouchApp,
+                                selected = activeMode == AddStartMode.MANUAL,
+                                onClick = { activeMode = AddStartMode.MANUAL },
+                                modifier = Modifier.weight(1f).testTag("add_tab_manual"),
+                            )
+                            MockupAddModeCard(
+                                label = if (isAr) "صوت" else "Voice",
+                                icon = Icons.Rounded.Mic,
+                                selected = activeMode == AddStartMode.VOICE,
+                                onClick = { activeMode = AddStartMode.VOICE },
+                                modifier = Modifier.weight(1f).testTag("add_tab_voice"),
+                            )
+                            MockupAddModeCard(
+                                label = if (isAr) "تصوير" else "Camera",
+                                icon = Icons.Rounded.CameraAlt,
+                                selected = activeMode == AddStartMode.CAMERA,
+                                onClick = { activeMode = AddStartMode.CAMERA },
+                                modifier = Modifier.weight(1f).testTag("add_tab_camera"),
+                            )
+                        }
+
+                        // Compact Smart Bulk AI entry pill
+                        Surface(
+                            onClick = { activeMode = AddStartMode.BULK },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (activeMode == AddStartMode.BULK) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, if (activeMode == AddStartMode.BULK) MaterialTheme.colorScheme.primary else ext.cardBorder),
+                            modifier = Modifier.fillMaxWidth().height(44.dp).testTag("add_tab_bulk"),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = if (activeMode == AddStartMode.BULK) ext.goldBright else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(7.dp))
+                                Text(
+                                    text = if (isAr) "تسجيل شامل ذكي (عدة منتجات في رسالة واحدة)" else "Smart Bulk AI Entry (multiple items at once)",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = if (activeMode == AddStartMode.BULK) Color.White else MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
 
-                AddStartMode.VOICE -> {
-                    item {
-                        VoiceCaptureCard(
-                            isArabic = isAr,
-                            bulkIsConsume = bulkIsConsume,
-                            onToggleType = { bulkIsConsume = it },
-                            isListening = isListening,
-                            transcript = bulkText,
-                            onTranscriptChange = { bulkText = it },
-                            speechError = speechError,
-                            onToggleMic = ::toggleMic,
-                            aiState = if (bulkIsConsume) state.actionsAiState else state.bulkAiState,
-                            onAnalyze = {
-                                if (bulkIsConsume) viewModel.extractBatchActions(bulkText)
-                                else viewModel.extractBulkInventory(bulkText)
-                            },
-                        )
+                when (activeMode) {
+                    AddStartMode.MANUAL -> {
+                        item {
+                            ManualProductForm(
+                                state = state,
+                                viewModel = viewModel,
+                                selectedImageUri = selectedImageUri,
+                                onTakePhoto = ::launchCameraCapture,
+                                onPickPhoto = ::launchGalleryPicker,
+                                onSaved = onSavedNavigateInventory,
+                            )
+                        }
+                    }
+
+                    AddStartMode.BULK -> {
+                        item {
+                            BulkTextEntryCard(
+                                isArabic = isAr,
+                                bulkIsConsume = bulkIsConsume,
+                                onToggleType = { bulkIsConsume = it },
+                                text = bulkText,
+                                onTextChange = { bulkText = it },
+                                isListening = isListening,
+                                speechError = speechError,
+                                onToggleMic = ::toggleMic,
+                                aiState = if (bulkIsConsume) state.actionsAiState else state.bulkAiState,
+                                onAnalyze = {
+                                    if (bulkIsConsume) viewModel.extractBatchActions(bulkText)
+                                    else viewModel.extractBulkInventory(bulkText)
+                                },
+                            )
+                        }
+                    }
+
+                    AddStartMode.VOICE -> {
+                        item {
+                            VoiceCaptureCard(
+                                isArabic = isAr,
+                                bulkIsConsume = bulkIsConsume,
+                                onToggleType = { bulkIsConsume = it },
+                                isListening = isListening,
+                                transcript = bulkText,
+                                onTranscriptChange = { bulkText = it },
+                                speechError = speechError,
+                                onToggleMic = ::toggleMic,
+                                aiState = if (bulkIsConsume) state.actionsAiState else state.bulkAiState,
+                                onAnalyze = {
+                                    if (bulkIsConsume) viewModel.extractBatchActions(bulkText)
+                                    else viewModel.extractBulkInventory(bulkText)
+                                },
+                            )
+                        }
+                    }
+
+                    AddStartMode.CAMERA -> {
+                        item {
+                            CameraAndBarcodeCard(
+                                isArabic = isAr,
+                                camMode = camMode,
+                                onSelectCamMode = { camMode = it },
+                                selectedImageUri = selectedImageUri,
+                                aiState = state.bulkAiState,
+                                onTakePhoto = ::launchCameraCapture,
+                                onPickPhoto = ::launchGalleryPicker,
+                                barcodeInput = barcodeInput,
+                                onBarcodeInputChange = { barcodeInput = it },
+                                barcodeLoading = state.barcodeLoading,
+                                barcodeResult = state.barcodeResult,
+                                onLookupBarcode = { viewModel.lookupBarcode(barcodeInput) },
+                                onAcceptBarcodeDraft = { draft -> viewModel.pushDraftToBulkReview(draft) },
+                                onClearBarcode = { viewModel.clearBarcodeResult() },
+                            )
+                        }
                     }
                 }
 
-                AddStartMode.CAMERA -> {
+                if (state.bulkDrafts.isNotEmpty() && activeMode != AddStartMode.MANUAL) {
                     item {
-                        CameraAndBarcodeCard(
-                            isArabic = isAr,
-                            camMode = camMode,
-                            onSelectCamMode = { camMode = it },
-                            selectedImageUri = selectedImageUri,
-                            aiState = state.bulkAiState,
-                            onTakePhoto = {
-                                val ok = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-                                if (ok) {
-                                    val dir = File(context.cacheDir, "camera").apply { mkdirs() }
-                                    val file = File(dir, "capture_${System.currentTimeMillis()}.jpg")
-                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                                    pendingCameraUri = uri
-                                    takePictureLauncher.launch(uri)
-                                } else {
-                                    camPermLauncher.launch(Manifest.permission.CAMERA)
+                        BulkInventoryReviewSection(
+                            state = state,
+                            onUpdateDraft = viewModel::updateBulkDraft,
+                            onRemoveDraft = viewModel::removeBulkDraft,
+                            onAddEmptyDraft = viewModel::addEmptyBulkDraft,
+                            onClearAll = viewModel::clearBulkDrafts,
+                            onConfirmAll = {
+                                viewModel.confirmAllBulkDrafts {
+                                    bulkText = ""
+                                    onSavedNavigateInventory()
                                 }
                             },
-                            onPickPhoto = {
-                                photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            },
-                            barcodeInput = barcodeInput,
-                            onBarcodeInputChange = { barcodeInput = it },
-                            barcodeLoading = state.barcodeLoading,
-                            barcodeResult = state.barcodeResult,
-                            onLookupBarcode = { viewModel.lookupBarcode(barcodeInput) },
-                            onAcceptBarcodeDraft = { draft -> viewModel.pushDraftToBulkReview(draft) },
-                            onClearBarcode = { viewModel.clearBarcodeResult() },
                         )
                     }
                 }
 
-                AddStartMode.MANUAL -> {
+                if (state.actionDrafts.isNotEmpty() && (activeMode == AddStartMode.BULK || activeMode == AddStartMode.VOICE)) {
                     item {
-                        ManualProductForm(
+                        BatchActionsReviewSection(
                             state = state,
-                            viewModel = viewModel,
-                            onSaved = onSavedNavigateInventory,
+                            onRemoveAction = viewModel::removeActionDraft,
+                            onConfirmAll = {
+                                viewModel.confirmAllActionDrafts {
+                                    bulkText = ""
+                                    onSavedNavigateInventory()
+                                }
+                            },
                         )
                     }
-                }
-            }
-
-            // Shared Editable Bulk Inventory Review Table (populated from Bulk, Voice, Camera, or Barcode)
-            if (state.bulkDrafts.isNotEmpty() && activeMode != AddStartMode.MANUAL) {
-                item {
-                    BulkInventoryReviewSection(
-                        state = state,
-                        onUpdateDraft = viewModel::updateBulkDraft,
-                        onRemoveDraft = viewModel::removeBulkDraft,
-                        onAddEmptyDraft = viewModel::addEmptyBulkDraft,
-                        onClearAll = viewModel::clearBulkDrafts,
-                        onConfirmAll = {
-                            viewModel.confirmAllBulkDrafts {
-                                bulkText = ""
-                                onSavedNavigateInventory()
-                            }
-                        },
-                    )
-                }
-            }
-
-            // Shared Multi-Item Consumption / Action Review Table
-            if (state.actionDrafts.isNotEmpty() && (activeMode == AddStartMode.BULK || activeMode == AddStartMode.VOICE)) {
-                item {
-                    BatchActionsReviewSection(
-                        state = state,
-                        onRemoveAction = viewModel::removeActionDraft,
-                        onConfirmAll = {
-                            viewModel.confirmAllActionDrafts {
-                                bulkText = ""
-                                onSavedNavigateInventory()
-                            }
-                        },
-                    )
                 }
             }
         }
@@ -373,7 +432,7 @@ fun AddHubScreen(
 }
 
 @Composable
-private fun AddModeTile(
+private fun MockupAddModeCard(
     label: String,
     icon: ImageVector,
     selected: Boolean,
@@ -383,27 +442,31 @@ private fun AddModeTile(
     val ext = LocalBaytiColors.current
     Surface(
         onClick = onClick,
-        modifier = modifier.height(66.dp),
-        shape = RoundedCornerShape(16.dp),
-        color = if (selected) MaterialTheme.colorScheme.surface else Color.White.copy(alpha = 0.14f),
-        border = if (selected) BorderStroke(1.5.dp, ext.goldBright) else null,
+        modifier = modifier.height(82.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = if (selected) MaterialTheme.colorScheme.surface else ext.metricTileBg,
+        shadowElevation = if (selected) 4.dp else 0.dp,
+        border = BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) ext.vibrantAccent else ext.cardBorder,
+        ),
     ) {
         Column(
-            modifier = Modifier.padding(6.dp),
+            modifier = Modifier.fillMaxSize().padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
             Icon(
                 icon,
                 contentDescription = label,
-                tint = if (selected) MaterialTheme.colorScheme.primary else Color.White,
-                modifier = Modifier.size(22.dp),
+                tint = if (selected) MaterialTheme.colorScheme.primary else Color(0xFF173628),
+                modifier = Modifier.size(30.dp),
             )
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(5.dp))
             Text(
-                label,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium),
-                color = if (selected) MaterialTheme.colorScheme.primary else Color.White,
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -425,10 +488,10 @@ private fun BulkTextEntryCard(
     onAnalyze: () -> Unit,
 ) {
     val ext = LocalBaytiColors.current
-    val sampleAddAr = "عندي في البيت كيس أرز خمسين كيلو، وكيس سكر خمسة وعشرين كيلو، وكيس دقيق عشرين كيلو، وخمس عبوات زيت كل عبوة لتر، وثلاثين بيضة، وعشر لترات حليب، وثلاثة أكياس مسحوق غسيل كل كيس أربعة كيلو، وعندي خمس علب صابون."
-    val sampleAddEn = "I have a 50 kg bag of rice, 25 kg bag of sugar, 20 kg flour, 5 bottles of cooking oil 1 liter each, 30 eggs, 10 liters of milk, 3 bags of laundry detergent 4 kg each, and 5 boxes of soap."
-    val sampleConsumeAr = "استهلكنا اليوم كيلو ونصف أرز ومئتين مل زيت وأربع بيضات"
-    val sampleConsumeEn = "Today we used 1.5 kg rice, 200 ml cooking oil, and 4 eggs"
+    val sampleAddAr = "عندي في البيت كيس أرز خمسين كيلو، وكيس سكر عشرة كيلو، وكيس دقيق خمسة كيلو، وعبوتين زيت نباتي كل عبوة لتر."
+    val sampleAddEn = "I have a 50 kg bag of rice, 10 kg sugar, 5 kg flour, and 2 bottles of cooking oil 1 liter each."
+    val sampleConsumeAr = "استهلكنا اليوم كيلو ونصف أرز ومئتين مل زيت"
+    val sampleConsumeEn = "Today we used 1.5 kg rice and 200 ml cooking oil"
 
     BaytiCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -441,47 +504,30 @@ private fun BulkTextEntryCard(
                     selected = !bulkIsConsume,
                     onClick = { onToggleType(false) },
                     label = { Text(if (isArabic) "إضافة منتجات" else "Add Inventory") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primary, selectedLabelColor = Color.White),
                 )
                 FilterChip(
                     selected = bulkIsConsume,
                     onClick = { onToggleType(true) },
-                    label = { Text(if (isArabic) "تسجيل استهلاك متعدد" else "Log Consumption") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = ext.statusWarn,
-                        selectedLabelColor = Color.White,
-                    ),
+                    label = { Text(if (isArabic) "تسجيل استهلاك" else "Log Consumption") },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = ext.statusWarn, selectedLabelColor = Color.White),
                 )
             }
 
             OutlinedTextField(
                 value = text,
                 onValueChange = onTextChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(144.dp)
-                    .testTag("bulk_text_input"),
+                modifier = Modifier.fillMaxWidth().height(138.dp).testTag("bulk_text_input"),
                 placeholder = {
                     Text(
-                        text = if (bulkIsConsume) {
-                            if (isArabic) "مثال: $sampleConsumeAr" else "e.g. $sampleConsumeEn"
-                        } else {
-                            if (isArabic) "اكتب أو تحدث بكل ما في منزلك باللهجة العربية أو الإنجليزية..."
-                            else "Type or dictate your items, package counts, sizes, prices, expiry..."
-                        }
+                        if (bulkIsConsume) (if (isArabic) "مثال: $sampleConsumeAr" else "e.g. $sampleConsumeEn")
+                        else (if (isArabic) "اكتب أو تحدث بكل ما في منزلك باللهجة العربية أو الإنجليزية..." else "Type or dictate your items...")
                     )
                 },
                 shape = RoundedCornerShape(16.dp),
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(
                     onClick = {
                         onTextChange(
@@ -493,11 +539,7 @@ private fun BulkTextEntryCard(
                 ) {
                     Text(if (isArabic) "إدراج مثال جاهز" else "Insert sample")
                 }
-                OutlinedButton(
-                    onClick = onToggleMic,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.testTag("bulk_mic_btn"),
-                ) {
+                OutlinedButton(onClick = onToggleMic, shape = RoundedCornerShape(12.dp), modifier = Modifier.testTag("bulk_mic_btn")) {
                     Icon(
                         if (isListening) Icons.Rounded.Stop else Icons.Rounded.Mic,
                         contentDescription = "Mic",
@@ -505,38 +547,36 @@ private fun BulkTextEntryCard(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text(
-                        if (isListening) (if (isArabic) "إيقاف" else "Stop")
-                        else (if (isArabic) "إملاء صوتي" else "Dictate")
-                    )
+                    Text(if (isListening) (if (isArabic) "إيقاف" else "Stop") else (if (isArabic) "إملاء صوتي" else "Dictate"))
                 }
             }
 
-            if (speechError != null) {
-                Text(speechError, style = MaterialTheme.typography.bodySmall, color = ext.statusDanger)
-            }
+            if (speechError != null) Text(speechError, style = MaterialTheme.typography.bodySmall, color = ext.statusDanger)
             if (aiState is AiTaskState.Error) {
                 Surface(shape = RoundedCornerShape(12.dp), color = ext.statusDangerBg, modifier = Modifier.fillMaxWidth()) {
                     Text(aiState.message, style = MaterialTheme.typography.bodySmall, color = ext.statusDanger, modifier = Modifier.padding(10.dp))
                 }
             }
 
-            Button(
+            EmeraldGradientButton(
                 onClick = onAnalyze,
                 enabled = text.isNotBlank() && aiState !is AiTaskState.Loading,
-                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("bulk_analyze_btn"),
-                shape = RoundedCornerShape(16.dp),
+                height = 54.dp,
+                cornerRadius = 18.dp,
+                modifier = Modifier.fillMaxWidth().testTag("bulk_analyze_btn"),
             ) {
                 if (aiState is AiTaskState.Loading) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
-                    Text(if (isArabic) "جارٍ التحليل بالذكاء الاصطناعي..." else "Analyzing with Gemini AI...")
+                    Text(if (isArabic) "جارٍ التحليل بالذكاء الاصطناعي..." else "Analyzing with AI...", color = Color.White)
                 } else {
                     Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = ext.goldBright)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        if (bulkIsConsume) (if (isArabic) "استخراج عمليات الاستهلاك" else "Extract Consumption Actions")
-                        else (if (isArabic) "تحليل واستخراج المنتجات" else "Extract All Products")
+                        if (bulkIsConsume) (if (isArabic) "استخراج عمليات الاستهلاك" else "Extract Consumption")
+                        else (if (isArabic) "تحليل واستخراج المنتجات" else "Extract All Products"),
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     )
                 }
             }
@@ -565,75 +605,66 @@ private fun VoiceCaptureCard(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(
-                text = if (isArabic) "تحدّث بلهجتك الطبيعية" else "Speak Naturally",
+                text = if (isArabic) "أوامر صوتية (بدون كتابة)" else "Voice Commands",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = !bulkIsConsume,
-                    onClick = { onToggleType(false) },
-                    label = { Text(if (isArabic) "إضافة مخزون" else "Add Stock") },
-                )
-                FilterChip(
-                    selected = bulkIsConsume,
-                    onClick = { onToggleType(true) },
-                    label = { Text(if (isArabic) "تسجيل استهلاك" else "Log Used") },
-                )
+                FilterChip(selected = !bulkIsConsume, onClick = { onToggleType(false) }, label = { Text(if (isArabic) "إضافة مخزون" else "Add Stock") })
+                FilterChip(selected = bulkIsConsume, onClick = { onToggleType(true) }, label = { Text(if (isArabic) "تسجيل استهلاك" else "Log Used") })
             }
 
-            Surface(
-                onClick = onToggleMic,
-                modifier = Modifier.size(104.dp).testTag("voice_big_mic_btn"),
-                shape = CircleShape,
-                color = if (isListening) ext.statusDanger else MaterialTheme.colorScheme.primary,
-                shadowElevation = 6.dp,
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        if (isListening) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                        contentDescription = if (isListening) "Stop listening" else "Start listening",
-                        tint = Color.White,
-                        modifier = Modifier.size(44.dp),
+            Box(
+                modifier = Modifier
+                    .size(104.dp)
+                    .shadow(8.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(
+                        if (isListening) Brush.verticalGradient(listOf(ext.statusDanger, Color(0xFF931A10)))
+                        else Brush.verticalGradient(listOf(ext.ctaStart, ext.ctaEnd))
                     )
-                }
+                    .clickable(onClick = onToggleMic)
+                    .testTag("voice_big_mic_btn"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (isListening) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                    contentDescription = if (isListening) "Stop listening" else "Start listening",
+                    tint = Color.White,
+                    modifier = Modifier.size(44.dp),
+                )
             }
 
             Text(
-                text = if (isListening) {
-                    if (isArabic) "أستمع إليك الآن... تحدّث بوضوح" else "Listening... speak clearly"
-                } else {
-                    if (isArabic) "اضغط الميكروفون للبدء (يدعم اللهجة اليمنية والخليجية والمصرية والشامية)"
-                    else "Tap the microphone to speak (Arabic dialects & English)"
-                },
+                text = if (isListening) (if (isArabic) "أستمع إليك الآن... تحدّث بوضوح" else "Listening...")
+                else (if (isArabic) "اضغط الميكروفون وتحدّث بلهجتك الطبيعية" else "Tap the microphone and speak naturally"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
 
-            if (speechError != null) {
-                Text(speechError, style = MaterialTheme.typography.bodySmall, color = ext.statusDanger, textAlign = TextAlign.Center)
-            }
+            if (speechError != null) Text(speechError, style = MaterialTheme.typography.bodySmall, color = ext.statusDanger, textAlign = TextAlign.Center)
 
             OutlinedTextField(
                 value = transcript,
                 onValueChange = onTranscriptChange,
-                modifier = Modifier.fillMaxWidth().height(112.dp),
+                modifier = Modifier.fillMaxWidth().height(108.dp),
                 label = { Text(if (isArabic) "النص الملتقط (قابل للتعديل)" else "Captured text (editable)") },
                 shape = RoundedCornerShape(14.dp),
             )
 
-            Button(
+            EmeraldGradientButton(
                 onClick = onAnalyze,
                 enabled = transcript.isNotBlank() && aiState !is AiTaskState.Loading,
-                modifier = Modifier.fillMaxWidth().height(50.dp),
-                shape = RoundedCornerShape(14.dp),
+                height = 54.dp,
+                cornerRadius = 18.dp,
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 if (aiState is AiTaskState.Loading) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
                 } else {
                     Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = ext.goldBright)
                     Spacer(Modifier.width(8.dp))
-                    Text(if (isArabic) "تحليل الأمر الصوتي" else "Analyze Voice Input")
+                    Text(if (isArabic) "تحليل الأمر الصوتي" else "Analyze Voice Input", color = Color.White, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                 }
             }
         }
@@ -659,12 +690,42 @@ private fun CameraAndBarcodeCard(
 ) {
     val ext = LocalBaytiColors.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Signature Camera Viewfinder Card
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(210.dp)
+                .shadow(4.dp, RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(22.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xFF4F3E2D), Color(0xFF7B5B3A), Color(0xFF9C7248))))
+                .clickable(onClick = onTakePhoto),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selectedImageUri != null) {
+                AsyncImage(model = selectedImageUri, contentDescription = "Captured photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else {
+                Image(painter = painterResource(id = R.drawable.img_pantry_rice), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(160.dp))
+            }
+            CameraScannerBracketsOverlay(modifier = Modifier.fillMaxSize(), bracketColor = Color(0xFF20C169))
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(12.dp)
+                    .size(54.dp)
+                    .shadow(8.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(Brush.verticalGradient(listOf(ext.ctaStart, ext.ctaEnd)))
+                    .border(2.5.dp, Color.White, CircleShape)
+                    .clickable(onClick = onTakePhoto)
+                    .testTag("camera_capture_btn"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.CameraAlt, contentDescription = if (isArabic) "التقاط صورة" else "Take Photo", tint = Color.White, modifier = Modifier.size(26.dp))
+            }
+        }
+
         BaytiCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = if (isArabic) "التصوير الذكي بالذكاء الاصطناعي" else "Smart AI Camera Scanner",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                )
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val labels = listOf(
                         CameraAnalysisMode.SINGLE_OR_MULTI_PRODUCTS to (if (isArabic) "منتجات / رفوف" else "Products / Shelf"),
@@ -677,64 +738,35 @@ private fun CameraAndBarcodeCard(
                             selected = camMode == mode,
                             onClick = { onSelectCamMode(mode) },
                             label = { Text(lbl) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                            ),
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primary, selectedLabelColor = Color.White),
                         )
                     }
                 }
-
-                if (selectedImageUri != null) {
-                    AsyncImage(
-                        model = selectedImageUri,
-                        contentDescription = "Captured photo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(190.dp)
-                            .clip(RoundedCornerShape(16.dp)),
-                    )
-                }
-
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = onTakePhoto,
-                        enabled = aiState !is AiTaskState.Loading,
-                        modifier = Modifier.weight(1f).height(50.dp).testTag("camera_capture_btn"),
-                        shape = RoundedCornerShape(14.dp),
-                    ) {
+                    Button(onClick = onTakePhoto, enabled = aiState !is AiTaskState.Loading, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) {
                         Icon(Icons.Rounded.CameraAlt, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
                         Text(if (isArabic) "التقاط صورة" else "Take Photo")
                     }
-                    OutlinedButton(
-                        onClick = onPickPhoto,
-                        enabled = aiState !is AiTaskState.Loading,
-                        modifier = Modifier.weight(1f).height(50.dp).testTag("camera_gallery_btn"),
-                        shape = RoundedCornerShape(14.dp),
-                    ) {
+                    OutlinedButton(onClick = onPickPhoto, enabled = aiState !is AiTaskState.Loading, modifier = Modifier.weight(1f).height(48.dp).testTag("camera_gallery_btn"), shape = RoundedCornerShape(14.dp)) {
                         Icon(Icons.Rounded.PhotoLibrary, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
                         Text(if (isArabic) "من المعرض" else "Gallery")
                     }
                 }
-
                 if (aiState is AiTaskState.Loading) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Text(if (isArabic) "جارٍ قراءة الصورة والملصقات..." else "Analyzing photo & labels...", style = MaterialTheme.typography.bodySmall)
+                        Text(if (isArabic) "جارٍ قراءة الصورة والملصقات..." else "Analyzing photo...", style = MaterialTheme.typography.bodySmall)
                     }
                 } else if (aiState is AiTaskState.Error) {
                     Text(aiState.message, style = MaterialTheme.typography.bodySmall, color = ext.statusDanger)
                 }
-
-                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                Surface(shape = RoundedCornerShape(12.dp), color = ext.metricTileBg) {
                     Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                         Text(
-                            text = if (isArabic) "ملاحظة أمانة: لا يخمن التطبيق محتوى العبوات المغلقة أو المعتمة وسيطلب منك التأكيد."
-                            else "Honesty note: AI never guesses inside opaque packages and will ask you to confirm.",
+                            text = if (isArabic) "لا يخمن التطبيق محتوى العبوات المغلقة وسيطلب منك التأكيد." else "AI asks you to confirm details for opaque packages.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -743,74 +775,42 @@ private fun CameraAndBarcodeCard(
             }
         }
 
-        // Open Food Facts Real Barcode Lookup
         BaytiCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Text(
-                        text = if (isArabic) "بحث حقيقي بالباركود (Open Food Facts)" else "Real Barcode Lookup (Open Food Facts)",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    )
+                    Text(if (isArabic) "بحث بالباركود (Open Food Facts)" else "Barcode Lookup", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = barcodeInput,
                         onValueChange = onBarcodeInputChange,
-                        placeholder = { Text(if (isArabic) "أدخل رقم الباركود..." else "Enter barcode digits...") },
+                        placeholder = { Text(if (isArPlaceholder(isArabic)) "أدخل رقم الباركود..." else "Enter barcode...") },
                         singleLine = true,
                         modifier = Modifier.weight(1f).testTag("barcode_input"),
                         shape = RoundedCornerShape(12.dp),
                     )
-                    Button(
-                        onClick = onLookupBarcode,
-                        enabled = barcodeInput.isNotBlank() && !barcodeLoading,
-                        modifier = Modifier.height(54.dp).testTag("barcode_lookup_btn"),
-                        shape = RoundedCornerShape(12.dp),
-                    ) {
+                    Button(onClick = onLookupBarcode, enabled = barcodeInput.isNotBlank() && !barcodeLoading, modifier = Modifier.height(54.dp).testTag("barcode_lookup_btn"), shape = RoundedCornerShape(12.dp)) {
                         if (barcodeLoading) CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                         else Text(if (isArabic) "بحث" else "Lookup")
                     }
                 }
-
                 when (barcodeResult) {
                     is BarcodeLookupResult.Found -> {
                         val d = barcodeResult.item
                         Surface(shape = RoundedCornerShape(12.dp), color = ext.statusOkBg, modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = if (isArabic) "تم العثور على المنتج:" else "Product found:",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ext.statusOk,
-                                )
-                                Text(
-                                    text = if (isArabic) d.nameAr.ifBlank { d.nameEn } else d.nameEn.ifBlank { d.nameAr },
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                )
-                                Text(
-                                    text = "${MeasurementEngine.formatWithUnit(d.totalQuantity, d.unitCode, isArabic)}${d.brand?.let { " • $it" }.orEmpty()}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
+                                Text(if (isArabic) d.nameAr.ifBlank { d.nameEn } else d.nameEn.ifBlank { d.nameAr }, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                                Text("${MeasurementEngine.formatWithUnit(d.totalQuantity, d.unitCode, isArabic)}${d.brand?.let { " • $it" }.orEmpty()}", style = MaterialTheme.typography.bodySmall)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = { onAcceptBarcodeDraft(d) }) {
-                                        Text(if (isArabic) "إضافة للمراجعة" else "Add to Review")
-                                    }
+                                    Button(onClick = { onAcceptBarcodeDraft(d) }) { Text(if (isArabic) "إضافة للمراجعة" else "Add to Review") }
                                     TextButton(onClick = onClearBarcode) { Text(if (isArabic) "إغلاق" else "Dismiss") }
                                 }
                             }
                         }
                     }
-                    is BarcodeLookupResult.NotFound -> {
-                        Text(
-                            text = if (isArabic) "الباركود ${barcodeResult.barcode} غير مسجل في Open Food Facts. يمكنك إضافته يدوياً."
-                            else "Barcode ${barcodeResult.barcode} was not found. Please enter details manually.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ext.statusWarn,
-                        )
-                    }
-                    is BarcodeLookupResult.Error -> {
-                        Text(barcodeResult.message, style = MaterialTheme.typography.bodySmall, color = ext.statusDanger)
-                    }
+                    is BarcodeLookupResult.NotFound -> Text(if (isArabic) "الباركود ${barcodeResult.barcode} غير مسجل. يمكنك إضافته يدوياً." else "Barcode not found.", style = MaterialTheme.typography.bodySmall, color = ext.statusWarn)
+                    is BarcodeLookupResult.Error -> Text(barcodeResult.message, style = MaterialTheme.typography.bodySmall, color = ext.statusDanger)
                     null -> Unit
                 }
             }
@@ -818,299 +818,4 @@ private fun CameraAndBarcodeCard(
     }
 }
 
-@Composable
-private fun ManualProductForm(
-    state: BaytiUiState,
-    viewModel: BaytiViewModel,
-    onSaved: () -> Unit,
-) {
-    val isAr = state.isArabic
-    var nameAr by remember { mutableStateOf("") }
-    var nameEn by remember { mutableStateOf("") }
-    var pkgCountText by remember { mutableStateOf("1") }
-    var pkgSizeText by remember { mutableStateOf("") }
-    var unitCode by remember { mutableStateOf("kg") }
-    var catId by remember { mutableStateOf("FOOD") }
-    var locId by remember { mutableStateOf("KITCHEN") }
-    var dailyRateText by remember { mutableStateOf("") }
-    var priceText by remember { mutableStateOf("") }
-    var expIso by remember { mutableStateOf("") }
-    var brand by remember { mutableStateOf("") }
-    var barcode by remember { mutableStateOf("") }
-    var notes by remember { mutableStateOf("") }
-
-    var showCustomDialogType by remember { mutableStateOf<String?>(null) }
-
-    val pkgCount = (ArabicNumberParser.parseNumberOrNull(pkgCountText)?.toInt() ?: 1).coerceAtLeast(1)
-    val pkgSize = (ArabicNumberParser.parseNumberOrNull(pkgSizeText) ?: 0.0).coerceAtLeast(0.0)
-    val totalCalc = PackageCalculator.calculateTotal(pkgCount, pkgSize, unitCode, customUnits = state.customUnits)
-
-    BaytiCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                text = if (isAr) "إضافة منتج يدوياً بدقة" else "Add Product Manually",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            )
-            OutlinedTextField(
-                value = nameAr,
-                onValueChange = { nameAr = it },
-                label = { Text(if (isAr) "اسم المنتج (عربي) *" else "Product Name (Arabic)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("manual_name_ar"),
-                shape = RoundedCornerShape(14.dp),
-            )
-            OutlinedTextField(
-                value = nameEn,
-                onValueChange = { nameEn = it },
-                label = { Text(if (isAr) "اسم المنتج (إنجليزي - اختياري)" else "Product Name (English) *") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("manual_name_en"),
-                shape = RoundedCornerShape(14.dp),
-            )
-
-            // Distinct Package Count × Package Size = Total Quantity
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = pkgCountText,
-                    onValueChange = { pkgCountText = it },
-                    label = { Text(if (isAr) "عدد العبوات" else "Packages") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f).testTag("manual_pkg_count"),
-                    shape = RoundedCornerShape(14.dp),
-                )
-                OutlinedTextField(
-                    value = pkgSizeText,
-                    onValueChange = { pkgSizeText = it },
-                    label = { Text(if (isAr) "حجم العبوة الواحدة" else "Size per Pkg") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1.3f).testTag("manual_pkg_size"),
-                    shape = RoundedCornerShape(14.dp),
-                )
-            }
-
-            if (pkgSize > 0.0) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = if (isAr) "الإجمالي المحسوب: $pkgCount × ${MeasurementEngine.formatQuantity(pkgSize)} = ${MeasurementEngine.formatWithUnit(totalCalc.totalQuantity, unitCode, true, state.customUnits)}"
-                        else "Total: $pkgCount × ${MeasurementEngine.formatQuantity(pkgSize)} = ${MeasurementEngine.formatWithUnit(totalCalc.totalQuantity, unitCode, false, state.customUnits)}",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(12.dp),
-                    )
-                }
-            }
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(if (isAr) "وحدة القياس" else "Unit", style = MaterialTheme.typography.labelLarge)
-                TextButton(onClick = { showCustomDialogType = "UNIT" }) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text(if (isAr) "وحدة مخصصة" else "Custom")
-                }
-            }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(state.allUnits, key = { it.code }) { u ->
-                    FilterChip(
-                        selected = unitCode == u.code,
-                        onClick = { unitCode = u.code },
-                        label = { Text(u.label(isAr)) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
-                    )
-                }
-            }
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(if (isAr) "الفئة" else "Category", style = MaterialTheme.typography.labelLarge)
-                TextButton(onClick = { showCustomDialogType = "CATEGORY" }) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text(if (isAr) "فئة جديدة" else "Custom")
-                }
-            }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(state.allCategories, key = { it.id }) { c ->
-                    FilterChip(
-                        selected = catId == c.id,
-                        onClick = { catId = c.id },
-                        label = { Text(c.displayName(isAr)) },
-                    )
-                }
-            }
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(if (isAr) "مكان التخزين" else "Storage Location", style = MaterialTheme.typography.labelLarge)
-                TextButton(onClick = { showCustomDialogType = "LOCATION" }) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text(if (isAr) "مكان جديد" else "Custom")
-                }
-            }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(state.allLocations, key = { it.id }) { l ->
-                    FilterChip(
-                        selected = locId == l.id,
-                        onClick = { locId = l.id },
-                        label = { Text(l.displayName(isAr)) },
-                    )
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = dailyRateText,
-                    onValueChange = { dailyRateText = it },
-                    label = { Text(if (isAr) "الاستهلاك اليومي التقديري" else "Est. Daily Rate") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp),
-                )
-                OutlinedTextField(
-                    value = priceText,
-                    onValueChange = { priceText = it },
-                    label = { Text(if (isAr) "السعر (${state.activeCurrency})" else "Price (${state.activeCurrency})") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp),
-                )
-            }
-
-            OutlinedTextField(
-                value = expIso,
-                onValueChange = { expIso = it },
-                label = { Text(if (isAr) "تاريخ الانتهاء (YYYY-MM-DD اختياري)" else "Expiry Date (YYYY-MM-DD optional)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = brand,
-                    onValueChange = { brand = it },
-                    label = { Text(if (isAr) "العلامة التجارية" else "Brand") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp),
-                )
-                OutlinedTextField(
-                    value = barcode,
-                    onValueChange = { barcode = it },
-                    label = { Text(if (isAr) "الباركود" else "Barcode") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp),
-                )
-            }
-            OutlinedTextField(
-                value = notes,
-                onValueChange = { notes = it },
-                label = { Text(if (isAr) "ملاحظات" else "Notes") },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-            )
-
-            Button(
-                onClick = {
-                    val draft = DraftInventoryItem(
-                        nameAr = nameAr.trim().ifBlank { nameEn.trim() },
-                        nameEn = nameEn.trim().ifBlank { nameAr.trim() },
-                        packageCount = pkgCount,
-                        packageSize = if (pkgSize > 0.0) pkgSize else 1.0,
-                        totalQuantity = if (pkgSize > 0.0) totalCalc.totalQuantity else pkgCount.toDouble(),
-                        unitCode = unitCode,
-                        categoryId = catId,
-                        locationId = locId,
-                        estimatedDailyRate = (ArabicNumberParser.parseNumberOrNull(dailyRateText) ?: 0.0).coerceAtLeast(0.0),
-                        purchasePrice = (ArabicNumberParser.parseNumberOrNull(priceText) ?: 0.0).coerceAtLeast(0.0),
-                        expirationEpochMs = DateFormats.parseIsoDate(expIso),
-                        brand = brand.trim().takeIf { it.isNotBlank() },
-                        barcode = barcode.trim().takeIf { it.isNotBlank() },
-                        notes = notes.trim().takeIf { it.isNotBlank() },
-                    )
-                    viewModel.addManualProduct(draft, onDone = onSaved)
-                },
-                enabled = (nameAr.isNotBlank() || nameEn.isNotBlank()) && !state.isBusy,
-                modifier = Modifier.fillMaxWidth().height(54.dp).testTag("manual_save_btn"),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-            ) {
-                Icon(Icons.Rounded.Check, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(if (isAr) "حفظ المنتج" else "Save Product", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-            }
-        }
-    }
-
-    showCustomDialogType?.let { type ->
-        AddCustomMetaDialog(
-            type = type,
-            isArabic = isAr,
-            onDismiss = { showCustomDialogType = null },
-            onAddCategory = { a, e -> viewModel.addCustomCategory(a, e); showCustomDialogType = null },
-            onAddLocation = { a, e -> viewModel.addCustomLocation(a, e); showCustomDialogType = null },
-            onAddUnit = { a, e, sa, se, dim -> viewModel.addCustomUnit(a, e, sa, se, dim); showCustomDialogType = null },
-        )
-    }
-}
-
-@Composable
-fun AddCustomMetaDialog(
-    type: String,
-    isArabic: Boolean,
-    onDismiss: () -> Unit,
-    onAddCategory: (String, String) -> Unit,
-    onAddLocation: (String, String) -> Unit,
-    onAddUnit: (String, String, String, String, UnitDimension) -> Unit,
-) {
-    var nameAr by remember { mutableStateOf("") }
-    var nameEn by remember { mutableStateOf("") }
-    var symbolAr by remember { mutableStateOf("") }
-    var symbolEn by remember { mutableStateOf("") }
-    var dim by remember { mutableStateOf(UnitDimension.OTHER) }
-
-    val title = when (type) {
-        "CATEGORY" -> if (isArabic) "فئة مخصصة جديدة" else "New Custom Category"
-        "LOCATION" -> if (isArabic) "مكان تخزين جديد" else "New Storage Location"
-        else -> if (isArabic) "وحدة قياس مخصصة" else "New Custom Unit"
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = nameAr, onValueChange = { nameAr = it }, label = { Text(if (isArabic) "الاسم بالعربية" else "Arabic Name") }, singleLine = true)
-                OutlinedTextField(value = nameEn, onValueChange = { nameEn = it }, label = { Text(if (isArabic) "الاسم بالإنجليزية" else "English Name") }, singleLine = true)
-                if (type == "UNIT") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = symbolAr, onValueChange = { symbolAr = it }, label = { Text(if (isArabic) "الرمز عربي" else "Symbol AR") }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = symbolEn, onValueChange = { symbolEn = it }, label = { Text(if (isArabic) "الرمز إنجليزي" else "Symbol EN") }, singleLine = true, modifier = Modifier.weight(1f))
-                    }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(UnitDimension.entries) { d ->
-                            FilterChip(selected = dim == d, onClick = { dim = d }, label = { Text(d.displayName(isArabic)) })
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = nameAr.isNotBlank() || nameEn.isNotBlank(),
-                onClick = {
-                    val a = nameAr.trim().ifBlank { nameEn.trim() }
-                    val e = nameEn.trim().ifBlank { nameAr.trim() }
-                    when (type) {
-                        "CATEGORY" -> onAddCategory(a, e)
-                        "LOCATION" -> onAddLocation(a, e)
-                        else -> onAddUnit(a, e, symbolAr.trim(), symbolEn.trim(), dim)
-                    }
-                },
-            ) { Text(if (isArabic) "إضافة" else "Add") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(if (isArabic) "إلغاء" else "Cancel") } },
-    )
-}
+private fun isArPlaceholder(isArabic: Boolean): Boolean = isArabic

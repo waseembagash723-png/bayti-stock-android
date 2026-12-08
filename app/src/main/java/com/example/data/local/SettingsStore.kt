@@ -19,7 +19,7 @@ private val Context.baytiDataStore: DataStore<Preferences> by preferencesDataSto
 
 data class UserPrefs(
     val language: String = "ar", // Arabic is default per product identity
-    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val themeMode: AppThemeMode = AppThemeMode.LIGHT,
     val currency: String = "SAR",
     val defaultSafetyDays: Int = 5,
     val expiryRemindersEnabled: Boolean = true,
@@ -47,7 +47,7 @@ class SettingsStore(private val context: Context) {
         .map { p ->
         UserPrefs(
             language = p[Keys.LANGUAGE] ?: "ar",
-            themeMode = AppThemeMode.entries.firstOrNull { it.name == p[Keys.THEME_MODE] } ?: AppThemeMode.SYSTEM,
+            themeMode = AppThemeMode.entries.firstOrNull { it.name == p[Keys.THEME_MODE] } ?: AppThemeMode.LIGHT,
             currency = p[Keys.CURRENCY] ?: "SAR",
             defaultSafetyDays = (p[Keys.SAFETY_DAYS] ?: 5).coerceIn(0, 365),
             expiryRemindersEnabled = p[Keys.REMINDERS] ?: true,

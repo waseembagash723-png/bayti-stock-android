@@ -1,6 +1,6 @@
 {
-  "name": "خزين بيتي",
-  "description": "Smart home inventory, consumption tracking, and depletion prediction app (Khazin Bayti) in Arabic and English powered by Gemini AI and Cloud Firestore.",
+  "name": "مخزون بيتي",
+  "description": "Smart home inventory, consumption tracking, and depletion prediction app (Bayti Stock) in Arabic and English powered by Gemini AI and Cloud Firestore.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

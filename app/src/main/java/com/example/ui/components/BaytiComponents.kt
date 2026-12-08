@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,12 +11,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
@@ -25,117 +27,162 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.domain.engine.ExpirationBucket
 import com.example.domain.engine.MeasurementEngine
 import com.example.domain.model.ProductSummary
 import com.example.ui.theme.LocalBaytiColors
+import java.util.Calendar
 
 /**
- * Custom vector emblem echoing the Bayti Stock brand icon:
- * Emerald badge + white-to-gold house silhouette + golden window + fresh leaf + checkmark.
+ * Brand emblem featuring the Bayti Stock (مخزون بيتي) glossy house,
+ * glowing four-pane golden window, fresh lime leaves, and checkmark.
  */
 @Composable
 fun BaytiBrandEmblem(
     modifier: Modifier = Modifier,
-    size: Dp = 92.dp,
+    size: Dp = 104.dp,
     showBadgeBackground: Boolean = true,
 ) {
-    Box(
-        modifier = modifier
-            .size(size)
-            .then(
-                if (showBadgeBackground) {
-                    Modifier
-                        .clip(RoundedCornerShape(size * 0.26f))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(Color(0xFF128252), Color(0xFF074A2E), Color(0xFF042B1B))
-                            )
-                        )
-                        .border(1.5.dp, Color(0x44F3C86A), RoundedCornerShape(size * 0.26f))
-                } else Modifier
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(modifier = Modifier.size(size * 0.78f)) {
-            val w = this.size.width
-            val h = this.size.height
-
-            // House roof & walls
-            val house = Path().apply {
-                moveTo(w * 0.50f, h * 0.14f)
-                lineTo(w * 0.13f, h * 0.45f)
-                lineTo(w * 0.22f, h * 0.45f)
-                lineTo(w * 0.22f, h * 0.80f)
-                lineTo(w * 0.78f, h * 0.80f)
-                lineTo(w * 0.78f, h * 0.62f)
-                lineTo(w * 0.68f, h * 0.62f)
-                lineTo(w * 0.68f, h * 0.70f)
-                lineTo(w * 0.32f, h * 0.70f)
-                lineTo(w * 0.32f, h * 0.42f)
-                lineTo(w * 0.50f, h * 0.27f)
-                lineTo(w * 0.68f, h * 0.42f)
-                lineTo(w * 0.87f, h * 0.45f)
-                close()
-            }
-            drawPath(
-                path = house,
-                brush = Brush.linearGradient(
-                    listOf(Color.White, Color(0xFFFFF6DC), Color(0xFFF3C86A)),
-                    start = Offset(w * 0.15f, h * 0.2f),
-                    end = Offset(w * 0.88f, h * 0.7f),
-                ),
-            )
-
-            // 4 golden window panes
-            val winColor = Color(0xFFF3C86A)
-            val pane = w * 0.085f
-            val gap = w * 0.03f
-            val wx = w * 0.50f - pane - gap / 2f
-            val wy = h * 0.44f
-            drawRoundRect(winColor, Offset(wx, wy), Size(pane, pane), CornerRadius(3f, 3f))
-            drawRoundRect(winColor, Offset(wx + pane + gap, wy), Size(pane, pane), CornerRadius(3f, 3f))
-            drawRoundRect(winColor, Offset(wx, wy + pane + gap), Size(pane, pane), CornerRadius(3f, 3f))
-            drawRoundRect(winColor, Offset(wx + pane + gap, wy + pane + gap), Size(pane, pane), CornerRadius(3f, 3f))
-
-            // Vibrant green leaf on bottom-left
-            val leaf = Path().apply {
-                moveTo(w * 0.08f, h * 0.58f)
-                cubicTo(w * 0.08f, h * 0.74f, w * 0.20f, h * 0.84f, w * 0.35f, h * 0.82f)
-                cubicTo(w * 0.33f, h * 0.67f, w * 0.22f, h * 0.57f, w * 0.08f, h * 0.58f)
-                close()
-            }
-            drawPath(leaf, color = Color(0xFF6EDB5E))
-
-            // Gold-to-mint checkmark on bottom-right
-            val check = Path().apply {
-                moveTo(w * 0.56f, h * 0.62f)
-                lineTo(w * 0.69f, h * 0.75f)
-                lineTo(w * 0.92f, h * 0.48f)
-            }
-            drawPath(
-                path = check,
-                brush = Brush.linearGradient(listOf(Color(0xFFF3C86A), Color(0xFF7BE362))),
-                style = Stroke(width = w * 0.095f, cap = StrokeCap.Round),
+    val ext = LocalBaytiColors.current
+    if (showBadgeBackground) {
+        val corner = size * 0.25f
+        Box(
+            modifier = modifier
+                .size(size)
+                .shadow(10.dp, RoundedCornerShape(corner), ambientColor = ext.headerEnd, spotColor = ext.headerEnd)
+                .clip(RoundedCornerShape(corner))
+                .border(1.5.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(corner)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.img_app_icon_fg),
+                contentDescription = "شعار مخزون بيتي",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
             )
         }
+    } else {
+        Image(
+            painter = painterResource(id = R.drawable.img_brand_mark),
+            contentDescription = "شعار مخزون بيتي",
+            contentScale = ContentScale.Fit,
+            modifier = modifier.size(size),
+        )
+    }
+}
+
+/**
+ * Signature glossy vertical emerald gradient button matching the reference mockup's
+ * primary CTA buttons ("ابدأ الآن / Get Started" and "حفظ المنتج").
+ */
+@Composable
+fun EmeraldGradientButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    cornerRadius: Dp = 28.dp,
+    height: Dp = 56.dp,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val ext = LocalBaytiColors.current
+    val shape = RoundedCornerShape(cornerRadius)
+    val brush = if (enabled) {
+        Brush.verticalGradient(listOf(ext.ctaStart, ext.ctaEnd))
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                ext.ctaStart.copy(alpha = 0.42f),
+                ext.ctaEnd.copy(alpha = 0.42f),
+            )
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .height(height)
+            .shadow(
+                elevation = if (enabled) 8.dp else 0.dp,
+                shape = shape,
+                ambientColor = ext.ctaEnd.copy(alpha = 0.5f),
+                spotColor = ext.ctaEnd.copy(alpha = 0.6f),
+            )
+            .clip(shape)
+            .background(brush)
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.32f), Color.Transparent)
+                ),
+                shape = shape,
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            content = content,
+        )
+    }
+}
+
+/**
+ * Crisp emerald corner scanner brackets drawn over the camera/photo preview frame
+ * on the Add Product screen, matching the reference mockup.
+ */
+@Composable
+fun CameraScannerBracketsOverlay(
+    modifier: Modifier = Modifier,
+    bracketColor: Color = Color(0xFF1DB963),
+) {
+    Canvas(modifier = modifier) {
+        val strokePx = 4.dp.toPx()
+        val arm = size.minDimension * 0.16f
+        val pad = 16.dp.toPx()
+        val stroke = Stroke(width = strokePx, cap = StrokeCap.Round)
+        val r = 10.dp.toPx()
+
+        // Top-left
+        drawLine(bracketColor, Offset(pad + r, pad), Offset(pad + arm, pad), strokeWidth = strokePx, cap = StrokeCap.Round)
+        drawLine(bracketColor, Offset(pad, pad + r), Offset(pad, pad + arm), strokeWidth = strokePx, cap = StrokeCap.Round)
+        drawArc(bracketColor, 180f, 90f, false, Offset(pad, pad), Size(r * 2, r * 2), style = stroke)
+
+        // Top-right
+        drawLine(bracketColor, Offset(size.width - pad - arm, pad), Offset(size.width - pad - r, pad), strokeWidth = strokePx, cap = StrokeCap.Round)
+        drawLine(bracketColor, Offset(size.width - pad, pad + r), Offset(size.width - pad, pad + arm), strokeWidth = strokePx, cap = StrokeCap.Round)
+        drawArc(bracketColor, 270f, 90f, false, Offset(size.width - pad - r * 2, pad), Size(r * 2, r * 2), style = stroke)
+
+        // Bottom-left
+        drawLine(bracketColor, Offset(pad + r, size.height - pad), Offset(pad + arm, size.height - pad), strokeWidth = strokePx, cap = StrokeCap.Round)
+        drawLine(bracketColor, Offset(pad, size.height - pad - arm), Offset(pad, size.height - pad - r), strokeWidth = strokePx, cap = StrokeCap.Round)
+        drawArc(bracketColor, 90f, 90f, false, Offset(pad, size.height - pad - r * 2), Size(r * 2, r * 2), style = stroke)
+
+        // Bottom-right
+        drawLine(bracketColor, Offset(size.width - pad - arm, size.height - pad), Offset(size.width - pad - r, size.height - pad), strokeWidth = strokePx, cap = StrokeCap.Round)
+        drawLine(bracketColor, Offset(size.width - pad, size.height - pad - arm), Offset(size.width - pad, size.height - pad - r), strokeWidth = strokePx, cap = StrokeCap.Round)
+        drawArc(bracketColor, 0f, 90f, false, Offset(size.width - pad - r * 2, size.height - pad - r * 2), Size(r * 2, r * 2), style = stroke)
     }
 }
 
@@ -143,19 +190,22 @@ fun BaytiBrandEmblem(
 fun BaytiCard(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surface,
+    cornerRadius: Dp = 20.dp,
+    elevation: Dp = 2.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val ext = LocalBaytiColors.current
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(cornerRadius)
+    val border = BorderStroke(1.dp, ext.cardBorder.copy(alpha = 0.85f))
     if (onClick != null) {
         Card(
             onClick = onClick,
             modifier = modifier,
             shape = shape,
             colors = CardDefaults.cardColors(containerColor = containerColor),
-            border = BorderStroke(1.dp, ext.cardBorder),
-            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+            border = border,
+            elevation = CardDefaults.cardElevation(defaultElevation = elevation),
             content = content,
         )
     } else {
@@ -163,8 +213,8 @@ fun BaytiCard(
             modifier = modifier,
             shape = shape,
             colors = CardDefaults.cardColors(containerColor = containerColor),
-            border = BorderStroke(1.dp, ext.cardBorder),
-            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+            border = border,
+            elevation = CardDefaults.cardElevation(defaultElevation = elevation),
             content = content,
         )
     }
@@ -239,29 +289,29 @@ fun QuickActionTile(
     val bg = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
     val fg = if (highlighted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     val subFg = if (highlighted) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
-    val iconBg = if (highlighted) Color.White.copy(alpha = 0.18f) else tint.copy(alpha = 0.13f)
+    val iconBg = if (highlighted) Color.White.copy(alpha = 0.18f) else tint.copy(alpha = 0.12f)
     val iconTint = if (highlighted) ext.goldBright else tint
 
     Surface(
         onClick = onClick,
         modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         color = bg,
-        border = if (highlighted) BorderStroke(1.dp, ext.gold.copy(alpha = 0.5f)) else BorderStroke(1.dp, ext.cardBorder),
-        shadowElevation = if (highlighted) 4.dp else 1.dp,
+        border = if (highlighted) BorderStroke(1.dp, ext.gold.copy(alpha = 0.45f)) else BorderStroke(1.dp, ext.cardBorder),
+        shadowElevation = if (highlighted) 4.dp else 1.5.dp,
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(13.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(13.dp))
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(iconBg),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, contentDescription = title, tint = iconTint, modifier = Modifier.size(22.dp))
+                Icon(icon, contentDescription = title, tint = iconTint, modifier = Modifier.size(21.dp))
             }
             Text(
                 text = title,
@@ -297,7 +347,7 @@ fun SectionHeader(
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onBackground,
         )
         if (actionLabel != null && onAction != null) {
@@ -315,7 +365,7 @@ fun SectionHeader(
 }
 
 /**
- * Interactive-style crisp Compose Canvas Donut Chart for Reports & Consumption ratio.
+ * Thick clean emerald + warm olive-gold Donut Chart matching the Reports screen mockup.
  */
 @Composable
 fun ConsumptionDonutChart(
@@ -325,25 +375,47 @@ fun ConsumptionDonutChart(
 ) {
     val ext = LocalBaytiColors.current
     val consumedColor = ext.vibrantAccent
-    val remainingColor = ext.gold
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val remainingColor = Color(0xFFB7C4BA)
+    val secondaryGold = ext.chartRemaining
+    val surfaceBg = MaterialTheme.colorScheme.surface
     val clamped = consumedPercent.coerceIn(0f, 100f)
 
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalAlignment = Alignment.Start,
+        ) {
+            LegendDotRow(
+                color = consumedColor,
+                label = if (isArabic) "مستهلك" else "Consumed",
+                value = "${clamped.toInt()}%",
+            )
+            LegendDotRow(
+                color = secondaryGold,
+                label = if (isArabic) "متبقي" else "Remaining",
+                value = "${(100f - clamped).toInt()}%",
+            )
+        }
+
         Box(
-            modifier = Modifier.size(136.dp),
+            modifier = Modifier.size(144.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(modifier = Modifier.size(136.dp)) {
-                val strokeWidth = size.minDimension * 0.21f
+            Canvas(modifier = Modifier.size(144.dp)) {
+                val strokeWidth = size.minDimension * 0.24f
                 val inset = strokeWidth / 2f
                 val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+                val gapDeg = if (clamped in 2f..98f) 4f else 0f
+                val consumedSweep = ((clamped / 100f) * 360f - gapDeg).coerceAtLeast(0f)
+                val remainingSweep = (360f - (clamped / 100f) * 360f - gapDeg).coerceAtLeast(0f)
+
                 drawArc(
-                    color = trackColor,
+                    color = surfaceBg,
                     startAngle = 0f,
                     sweepAngle = 360f,
                     useCenter = false,
@@ -351,35 +423,47 @@ fun ConsumptionDonutChart(
                     size = arcSize,
                     style = Stroke(width = strokeWidth),
                 )
-                val consumedSweep = (clamped / 100f) * 360f
-                val remainingSweep = 360f - consumedSweep
+
                 if (remainingSweep > 0.5f) {
+                    val splitSweep = if (remainingSweep > 38f) remainingSweep * 0.65f else remainingSweep
                     drawArc(
                         color = remainingColor,
-                        startAngle = -90f + consumedSweep,
-                        sweepAngle = remainingSweep,
+                        startAngle = -90f + (clamped / 100f) * 360f + gapDeg / 2f,
+                        sweepAngle = splitSweep,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arcSize,
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Butt),
+                    )
+                    if (remainingSweep > 38f) {
+                        drawArc(
+                            color = Color(0xFF7CB846),
+                            startAngle = -90f + (clamped / 100f) * 360f + gapDeg / 2f + splitSweep + 2f,
+                            sweepAngle = (remainingSweep - splitSweep - 2f).coerceAtLeast(0f),
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = arcSize,
+                            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt),
+                        )
+                    }
+                }
+
+                if (consumedSweep > 0.5f) {
+                    drawArc(
+                        color = consumedColor,
+                        startAngle = -90f + gapDeg / 2f,
+                        sweepAngle = consumedSweep,
                         useCenter = false,
                         topLeft = Offset(inset, inset),
                         size = arcSize,
                         style = Stroke(width = strokeWidth, cap = StrokeCap.Butt),
                     )
                 }
-                if (consumedSweep > 0.5f) {
-                    drawArc(
-                        color = consumedColor,
-                        startAngle = -90f,
-                        sweepAngle = consumedSweep,
-                        useCenter = false,
-                        topLeft = Offset(inset, inset),
-                        size = arcSize,
-                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-                    )
-                }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = "${clamped.toInt()}%",
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
@@ -389,35 +473,29 @@ fun ConsumptionDonutChart(
                 )
             }
         }
-
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            LegendDotRow(
-                color = consumedColor,
-                label = if (isArabic) "مستهلك" else "Consumed",
-                value = "${clamped.toInt()}%",
-            )
-            LegendDotRow(
-                color = remainingColor,
-                label = if (isArabic) "متبقي" else "Remaining",
-                value = "${(100f - clamped).toInt()}%",
-            )
-        }
     }
 }
 
 @Composable
 private fun LegendDotRow(color: Color, label: String, value: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(modifier = Modifier.size(12.dp).clip(CircleShape).background(color))
-        Column {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-        }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(modifier = Modifier.size(13.dp).clip(CircleShape).background(color))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
 /**
- * 7-day product consumption bar chart mirroring the Bayti Stock product detail mockup.
+ * 7-day rounded emerald consumption bar chart matching the Product Detail mockup
+ * with real Arabic/English weekday labels aligned to the trailing 7 calendar days.
  */
 @Composable
 fun SevenDayConsumptionBarChart(
@@ -426,41 +504,68 @@ fun SevenDayConsumptionBarChart(
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalBaytiColors.current
-    val labels = if (isArabic) listOf("6-", "5-", "4-", "3-", "2-", "أمس", "اليوم")
-    else listOf("-6d", "-5d", "-4d", "-3d", "-2d", "Yest", "Today")
+    val labels = remember(isArabic) {
+        val arDays = arrayOf("الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
+        val enDays = arrayOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+        val cal = Calendar.getInstance()
+        val list = MutableList(7) { "" }
+        for (i in 6 downTo 0) {
+            val idx = (cal.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)
+            list[i] = if (isArabic) arDays[idx] else enDays[idx]
+            cal.add(Calendar.DAY_OF_YEAR, -1)
+        }
+        list
+    }
     val safeValues = if (dailyTotals.size == 7) dailyTotals else List(7) { 0.0 }
+    val hasAny = safeValues.any { it > 0.0 }
     val maxVal = (safeValues.maxOrNull() ?: 0.0).coerceAtLeast(0.001)
-    val barColor = ext.vibrantAccent
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val barTop = ext.ctaStart
+    val barBottom = ext.ctaEnd
+    val trackColor = ext.metricTileBg
 
     Column(modifier = modifier.fillMaxWidth()) {
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(104.dp)
-                .padding(horizontal = 6.dp)
+                .height(86.dp)
+                .padding(horizontal = 4.dp)
         ) {
             val count = 7
             val slotW = size.width / count
-            val barW = slotW * 0.44f
+            val barW = (slotW * 0.48f).coerceAtMost(24.dp.toPx())
+            val radius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
+
+            // Subtle baseline
+            drawLine(
+                color = trackColor,
+                start = Offset(0f, size.height - 1f),
+                end = Offset(size.width, size.height - 1f),
+                strokeWidth = 2f,
+            )
+
             for (i in 0 until count) {
                 val x = i * slotW + (slotW - barW) / 2f
-                // Track
-                drawRoundRect(
-                    color = trackColor,
-                    topLeft = Offset(x, 6f),
-                    size = Size(barW, size.height - 6f),
-                    cornerRadius = CornerRadius(14f, 14f),
-                )
                 val v = safeValues[i].coerceAtLeast(0.0)
-                if (v > 0.0) {
-                    val hFrac = (v / maxVal).toFloat().coerceIn(0.12f, 1f)
-                    val bh = (size.height - 6f) * hFrac
+                if (hasAny && v > 0.0) {
+                    val hFrac = (v / maxVal).toFloat().coerceIn(0.18f, 1f)
+                    val bh = (size.height - 8f) * hFrac
                     drawRoundRect(
-                        color = if (i == 6) ext.gold else barColor,
+                        brush = Brush.verticalGradient(
+                            listOf(barTop, barBottom),
+                            startY = size.height - bh,
+                            endY = size.height,
+                        ),
                         topLeft = Offset(x, size.height - bh),
                         size = Size(barW, bh),
-                        cornerRadius = CornerRadius(14f, 14f),
+                        cornerRadius = radius,
+                    )
+                } else {
+                    val stubH = 12.dp.toPx()
+                    drawRoundRect(
+                        color = trackColor,
+                        topLeft = Offset(x, size.height - stubH),
+                        size = Size(barW, stubH),
+                        cornerRadius = radius,
                     )
                 }
             }
@@ -473,19 +578,24 @@ fun SevenDayConsumptionBarChart(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = if (safeValues[idx] > 0.0) MeasurementEngine.formatQuantity(safeValues[idx], 1) else "·",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (safeValues[idx] > 0.0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                    )
-                    Text(
                         text = lbl,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = if (idx == 6) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        color = if (idx == 6) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    if (safeValues[idx] > 0.0) {
+                        Text(
+                            text = MeasurementEngine.formatQuantity(safeValues[idx], 1),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
