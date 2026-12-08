@@ -1,5 +1,6 @@
 package com.example.ui.navigation
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,8 +17,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.BarChart
@@ -27,10 +30,14 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.SmartToy
@@ -97,6 +104,7 @@ import com.example.data.repository.HouseholdRepository
 import com.example.data.repository.InventoryRepository
 import com.example.domain.model.ShoppingStatus
 import com.example.ui.components.BaytiBrandEmblem
+import com.example.ui.components.EmeraldGradientButton
 import com.example.ui.screens.AddHubScreen
 import com.example.ui.screens.AddStartMode
 import com.example.ui.screens.AlertsScreen
@@ -112,6 +120,8 @@ import com.example.ui.screens.ShoppingScreen
 import com.example.ui.theme.BaytiStockTheme
 import com.example.ui.theme.LocalBaytiColors
 import com.example.ui.viewmodel.BaytiViewModel
+import com.example.util.LOCAL_USER_ID
+import com.example.util.NetworkUtils
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
@@ -168,18 +178,21 @@ fun BaytiApp() {
         isArabic = preAuthPrefs.isArabic,
     ) {
         val user = currentUser
-        if (user == null) {
+        val isSignedIn = user != null
+        if (!isSignedIn && !preAuthPrefs.offlineModeStarted) {
             AuthScreen(
                 isArabic = preAuthPrefs.isArabic,
                 isFirebaseConfigured = isFirebaseConfigured,
                 onToggleLanguage = { lang -> scope.launch { settingsStore.setLanguage(lang) } },
+                onStartOffline = { scope.launch { settingsStore.setOfflineModeStarted(true) } },
                 onSignedIn = { /* authStateFlow switches automatically */ },
             )
         } else {
-            // Re-scope ViewModel & Room/Firestore listeners per authenticated UID
-            key(user.uid) {
+            val sessionKey = user?.uid ?: LOCAL_USER_ID
+            // Re-scope ViewModel & Room/Firestore listeners per active session (local offline or Google UID)
+            key(sessionKey) {
                 val vm: BaytiViewModel = viewModel(
-                    key = user.uid,
+                    key = sessionKey,
                     factory = viewModelFactory {
                         initializer {
                             val localDb = BaytiDatabase.getInstance(appContext)
@@ -192,12 +205,17 @@ fun BaytiApp() {
                                 barcodeRepo = BarcodeLookupRepository(),
                                 settingsStore = settingsStore,
                                 localDb = localDb,
-                                currentUserId = user.uid,
+                                currentUserId = sessionKey,
+                                isLocalOfflineMode = !isSignedIn,
+                                isOnlineCheck = { NetworkUtils.isOnline(appContext) },
                             )
                         }
                     },
                 )
-                AuthenticatedShell(viewModel = vm)
+                AuthenticatedShell(
+                    viewModel = vm,
+                    isFirebaseConfigured = isFirebaseConfigured,
+                )
             }
         }
     }
@@ -205,7 +223,10 @@ fun BaytiApp() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AuthenticatedShell(viewModel: BaytiViewModel) {
+private fun AuthenticatedShell(
+    viewModel: BaytiViewModel,
+    isFirebaseConfigured: Boolean,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val isAr = state.isArabic
     val ext = LocalBaytiColors.current
@@ -216,6 +237,7 @@ private fun AuthenticatedShell(viewModel: BaytiViewModel) {
     var inventoryInitialCat by remember { mutableStateOf<String?>(null) }
     var addInitialMode by remember { mutableStateOf(AddStartMode.MANUAL) }
     var showMoreSheet by remember { mutableStateOf(false) }
+    var showQuickGuide by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(state.snackbarMessage) {
@@ -430,6 +452,7 @@ private fun AuthenticatedShell(viewModel: BaytiViewModel) {
                                 onOpenShopping = { navController.navigate(ROUTE_SHOPPING) { launchSingleTop = true } },
                                 onOpenAlerts = { switchPrimaryTab(ROUTE_ALERTS) },
                                 onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
+                                onOpenGuide = { showQuickGuide = true },
                                 onDismissFirstMinute = viewModel::dismissFirstMinuteBanner,
                                 onClearError = viewModel::clearErrorBanner,
                             )
@@ -511,6 +534,7 @@ private fun AuthenticatedShell(viewModel: BaytiViewModel) {
                             SettingsScreen(
                                 state = state,
                                 viewModel = viewModel,
+                                isFirebaseConfigured = isFirebaseConfigured,
                                 onBack = { navController.popBackStack() },
                             )
                         }
@@ -529,6 +553,7 @@ private fun AuthenticatedShell(viewModel: BaytiViewModel) {
             ) {
                 MoreMenuSheetContent(
                     isArabic = isAr,
+                    isLocalOfflineMode = state.isLocalOfflineMode,
                     householdName = state.activeHousehold?.name.orEmpty(),
                     totalProducts = state.summaries.size,
                     pendingShoppingCount = pendingShoppingCount,
@@ -556,9 +581,32 @@ private fun AuthenticatedShell(viewModel: BaytiViewModel) {
                         showMoreSheet = false
                         navController.navigate(ROUTE_QUICK_CONSUME)
                     },
+                    onOpenGuide = {
+                        showMoreSheet = false
+                        showQuickGuide = true
+                    },
                     onOpenSettings = {
                         showMoreSheet = false
                         navController.navigate(ROUTE_SETTINGS)
+                    },
+                )
+            }
+        }
+
+        if (showQuickGuide) {
+            val guideSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = { showQuickGuide = false },
+                sheetState = guideSheetState,
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                containerColor = MaterialTheme.colorScheme.surface,
+            ) {
+                QuickGuideSheetContent(
+                    isArabic = isAr,
+                    onClose = { showQuickGuide = false },
+                    onStartAdd = {
+                        showQuickGuide = false
+                        openAdd(AddStartMode.MANUAL)
                     },
                 )
             }
@@ -569,6 +617,7 @@ private fun AuthenticatedShell(viewModel: BaytiViewModel) {
 @Composable
 private fun MoreMenuSheetContent(
     isArabic: Boolean,
+    isLocalOfflineMode: Boolean,
     householdName: String,
     totalProducts: Int,
     pendingShoppingCount: Int,
@@ -578,15 +627,17 @@ private fun MoreMenuSheetContent(
     onOpenAssistant: () -> Unit,
     onOpenShopping: () -> Unit,
     onOpenQuickConsume: () -> Unit,
+    onOpenGuide: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val ext = LocalBaytiColors.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
             .padding(start = 18.dp, end = 18.dp, bottom = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         Row(
             modifier = Modifier
@@ -610,9 +661,42 @@ private fun MoreMenuSheetContent(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isLocalOfflineMode) Icons.Rounded.OfflinePin else Icons.Rounded.CloudDone,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = if (isLocalOfflineMode) {
+                            if (isArabic) "بدون إنترنت" else "Offline"
+                        } else {
+                            if (isArabic) "متزامن" else "Synced"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
         }
 
         HorizontalDivider(color = ext.cardBorder.copy(alpha = 0.7f))
+
+        Text(
+            text = if (isArabic) "الإدارة اليومية" else "Daily Management",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        )
 
         MoreSheetTile(
             icon = Icons.Rounded.Inventory2,
@@ -627,26 +711,9 @@ private fun MoreMenuSheetContent(
             icon = Icons.Rounded.Add,
             tint = ext.vibrantAccent,
             title = if (isArabic) "إضافة منتج جديد" else "Add New Product",
-            subtitle = if (isArabic) "يدوياً أو بالصوت أو بتصوير المنتج" else "Manual, voice, or camera scan",
+            subtitle = if (isArabic) "يدوياً أو بالصوت أو بالكاميرا" else "Manual, voice, or camera scan",
             onClick = onOpenAddManual,
             tag = "more_add_manual",
-        )
-        MoreSheetTile(
-            icon = Icons.Rounded.AutoAwesome,
-            tint = ext.gold,
-            title = if (isArabic) "تسجيل شامل ذكي" else "Smart Bulk Entry",
-            subtitle = if (isArabic) "أضف عدة منتجات أو فاتورة دفعة واحدة" else "Add multiple items or receipt at once",
-            onClick = onOpenBulkAi,
-            tag = "more_bulk_ai",
-        )
-        MoreSheetTile(
-            icon = Icons.Rounded.ShoppingCart,
-            tint = ext.statusInfo,
-            title = if (isArabic) "قائمة المشتريات" else "Shopping List",
-            subtitle = if (isArabic) "النواقص المقترحة والمشتريات القادمة" else "Suggested & pending groceries",
-            badgeText = if (pendingShoppingCount > 0) pendingShoppingCount.toString() else null,
-            onClick = onOpenShopping,
-            tag = "more_shopping",
         )
         MoreSheetTile(
             icon = Icons.Rounded.Bolt,
@@ -657,23 +724,231 @@ private fun MoreMenuSheetContent(
             tag = "more_quick_consume",
         )
         MoreSheetTile(
+            icon = Icons.Rounded.ShoppingCart,
+            tint = ext.statusInfo,
+            title = if (isArabic) "قائمة المشتريات" else "Shopping List",
+            subtitle = if (isArabic) "النواقص المقترحة والمشتريات القادمة" else "Suggested & pending groceries",
+            badgeText = if (pendingShoppingCount > 0) pendingShoppingCount.toString() else null,
+            onClick = onOpenShopping,
+            tag = "more_shopping",
+        )
+
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = if (isArabic) "الأدوات والإعدادات" else "Tools & Settings",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+
+        MoreSheetTile(
+            icon = Icons.Rounded.AutoAwesome,
+            tint = ext.gold,
+            title = if (isArabic) "إضافة عدة منتجات دفعة واحدة" else "Bulk Quick Entry",
+            subtitle = if (isArabic) "اكتب قائمة أغراضك وتُفرز تلقائياً (بدون إنترنت)" else "Write a list & auto-parse (works offline)",
+            onClick = onOpenBulkAi,
+            tag = "more_bulk_ai",
+        )
+        MoreSheetTile(
             icon = Icons.Rounded.SmartToy,
             tint = ext.vibrantAccent,
-            title = if (isArabic) "مساعد مخزون بيتي الذكي" else "Bayti Smart Assistant",
-            subtitle = if (isArabic) "اسأل عن أي منتج أو مدة كفاية أو إنفاق" else "Ask about stock, duration, or spending",
+            title = if (isArabic) "اسأل عن مخزونك" else "Ask About Stock",
+            subtitle = if (isArabic) "إجابات فورية عن الكميات والصلاحية والإنفاق" else "Instant answers on stock, expiry & spend",
             onClick = onOpenAssistant,
             tag = "more_assistant",
         )
         MoreSheetTile(
+            icon = Icons.Rounded.HelpOutline,
+            tint = ext.statusInfo,
+            title = if (isArabic) "دليل الاستخدام السريع" else "Quick Start Guide",
+            subtitle = if (isArabic) "افهم التطبيق بالكامل في 3 خطوات بسيطة" else "Understand the app in 3 simple steps",
+            onClick = onOpenGuide,
+            tag = "more_quick_guide",
+        )
+        MoreSheetTile(
             icon = Icons.Rounded.Settings,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            title = if (isArabic) "الإعدادات والحساب" else "Settings & Account",
-            subtitle = if (isArabic) "المنزل، الدعوات، اللغة، العملة، المظهر" else "Household, invites, language, currency, theme",
+            title = if (isArabic) "الإعدادات والنسخ الاحتياطي" else "Settings & Backup",
+            subtitle = if (isArabic) "اللغة، العملة، المظهر، المزامنة الاختيارية" else "Language, currency, theme, optional sync",
             onClick = onOpenSettings,
             tag = "more_settings",
         )
 
         Spacer(Modifier.height(4.dp))
+    }
+}
+
+@Composable
+private fun QuickGuideSheetContent(
+    isArabic: Boolean,
+    onClose: () -> Unit,
+    onStartAdd: () -> Unit,
+) {
+    val ext = LocalBaytiColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.HelpOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (isArabic) "دليل الاستخدام السريع" else "Quick Start Guide",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = if (isArabic) "3 خطوات بسيطة لإدارة مخزون بيتك بسهولة" else "3 simple steps to organize your home stock",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        GuideStepRow(
+            number = "1",
+            title = if (isArabic) "أضف منتجات بيتك" else "Add Your Home Items",
+            description = if (isArabic) "اضغط زر (+) الأخضر لإضافة منتج واحد يدوياً، أو اكتب عدة منتجات معاً مثل: 10 كيلو أرز، 2 لتر زيت."
+            else "Tap the green (+) button to add an item manually, or type a list like: 10 kg rice, 2 L oil.",
+        )
+        GuideStepRow(
+            number = "2",
+            title = if (isArabic) "خصم استهلاكك اليومي" else "Log Daily Usage",
+            description = if (isArabic) "من «استهلاك اليوم» اضغط ضغطة واحدة لخصم ما استخدمته — وسيحسب التطبيق تلقائياً كم يوماً سيكفيك."
+            else "From Daily Usage, tap once to deduct what you used — the app calculates how many days it will last.",
+        )
+        GuideStepRow(
+            number = "3",
+            title = if (isArabic) "راقب التنبيهات والمشتريات" else "Track Alerts & Shopping",
+            description = if (isArabic) "ينبّهك التطبيق قبل نفاد أي صنف أو قرب انتهاء صلاحيته، ويجهّز لك قائمة مشتريات وتقارير شهرية."
+            else "Get alerted before items run out or expire, with smart shopping suggestions and monthly reports.",
+        )
+
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.OfflinePin,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+                Text(
+                    text = if (isArabic) "يعمل التطبيق بدون إنترنت وتحفظ بياناتك تلقائياً على جهازك. يمكنك ربط حساب Google اختيارياً من الإعدادات."
+                    else "Works offline with automatic on-device saving. You can optionally link Google later in Settings.",
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Surface(
+                onClick = onClose,
+                shape = RoundedCornerShape(16.dp),
+                color = ext.metricTileBg,
+                modifier = Modifier.weight(1f).height(50.dp).testTag("guide_close_btn"),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = if (isArabic) "فهمت" else "Got It",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            EmeraldGradientButton(
+                onClick = onStartAdd,
+                height = 50.dp,
+                cornerRadius = 16.dp,
+                modifier = Modifier.weight(1.4f).testTag("guide_add_first_btn"),
+            ) {
+                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (isArabic) "أضف منتجاً الآن" else "Add an Item",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuideStepRow(
+    number: String,
+    title: String,
+    description: String,
+) {
+    val ext = LocalBaytiColors.current
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = ext.metricTileBg,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(ext.vibrantAccent),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = number,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = Color.White,
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

@@ -48,9 +48,11 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.snapshots
+import com.example.util.LOCAL_USER_ID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.tasks.await
@@ -58,39 +60,62 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 /**
- * Offline-first repository combining local Room persistence with Cloud Firestore real-time sync.
- * Always targets the named database from R.string.firestore_database_id.
+ * True offline-first repository: EVERY read and write operates immediately on local Room SQLite
+ * with zero internet or sign-in required. When the user optionally signs in with Google,
+ * changes are also mirrored to Cloud Firestore (named database from R.string.firestore_database_id).
  */
 class InventoryRepository(
-    private val db: FirebaseFirestore,
+    private val db: FirebaseFirestore?,
     private val localDb: BaytiDatabase,
-    private val auth: FirebaseAuth = Firebase.auth,
+    private val auth: FirebaseAuth? = runCatching { Firebase.auth }.getOrNull(),
 ) {
     constructor(context: Context, localDb: BaytiDatabase) : this(
-        db = FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        ),
+        db = runCatching {
+            FirebaseFirestore.getInstance(
+                context.applicationContext.getString(R.string.firestore_database_id)
+            )
+        }.getOrNull(),
         localDb = localDb,
+        auth = runCatching { Firebase.auth }.getOrNull(),
     )
 
     private val dao = localDb.dao()
 
+    private fun cloudDbIfSignedIn(): FirebaseFirestore? =
+        if (auth?.currentUser != null) db else null
+
     private fun requireUserId(): String =
-        auth.currentUser?.uid
-            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+        auth?.currentUser?.uid ?: LOCAL_USER_ID
 
     private fun actorName(): String =
-        auth.currentUser?.displayName?.takeIf { it.isNotBlank() }?.take(100)
-            ?: auth.currentUser?.email?.substringBefore("@")?.take(100)
-            ?: "Member"
+        auth?.currentUser?.displayName?.takeIf { it.isNotBlank() }?.take(100)
+            ?: auth?.currentUser?.email?.substringBefore("@")?.take(100)
+            ?: "محلي"
 
     private fun newId(prefix: String): String =
         "${prefix}_${UUID.randomUUID().toString().replace("-", "").take(16)}"
 
-    private fun hhDoc(householdId: String) = db.collection("households").document(householdId)
+    private fun hhDoc(cloudDb: FirebaseFirestore, householdId: String) =
+        cloudDb.collection("households").document(householdId)
 
     private fun safeMembers(memberUids: List<String>, uid: String): List<String> =
         (memberUids + uid).distinct().take(25)
+
+    private suspend inline fun pushToCloudSafely(
+        op: OperationType,
+        path: String,
+        crossinline block: suspend (FirebaseFirestore) -> Unit,
+    ) {
+        val cloudDb = cloudDbIfSignedIn() ?: return
+        try {
+            withTimeoutOrNull(4_000L) { block(cloudDb) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Room write already succeeded; log and allow offline operation to continue seamlessly
+            handleFirestoreError(e, op, path)
+        }
+    }
 
     // --- LOCAL REACTIVE FLOWS (Instant offline-first reads) ---
     fun observeLocalProducts(hhId: String): Flow<List<Product>> =
@@ -120,10 +145,11 @@ class InventoryRepository(
     fun observeLocalMessages(hhId: String): Flow<List<AssistantMessage>> =
         dao.observeMessages(hhId).map { list -> list.map { it.toDomain() } }
 
-    // --- CLOUD REAL-TIME SYNC FLOWS (Mirrors snapshots directly into Room) ---
+    // --- CLOUD REAL-TIME SYNC FLOWS (Mirrors snapshots directly into Room when signed in) ---
     fun syncProducts(hhId: String, uid: String): Flow<Unit> {
+        val cloudDb = cloudDbIfSignedIn() ?: return emptyFlow()
         val path = "households/$hhId/products"
-        return hhDoc(hhId).collection("products")
+        return hhDoc(cloudDb, hhId).collection("products")
             .whereArrayContains("memberUids", uid)
             .snapshots()
             .onEach { snap ->
@@ -143,8 +169,9 @@ class InventoryRepository(
     }
 
     fun syncPackages(hhId: String, uid: String): Flow<Unit> {
+        val cloudDb = cloudDbIfSignedIn() ?: return emptyFlow()
         val path = "households/$hhId/packages"
-        return hhDoc(hhId).collection("packages")
+        return hhDoc(cloudDb, hhId).collection("packages")
             .whereArrayContains("memberUids", uid)
             .snapshots()
             .onEach { snap ->
@@ -157,8 +184,9 @@ class InventoryRepository(
     }
 
     fun syncBatches(hhId: String, uid: String): Flow<Unit> {
+        val cloudDb = cloudDbIfSignedIn() ?: return emptyFlow()
         val path = "households/$hhId/batches"
-        return hhDoc(hhId).collection("batches")
+        return hhDoc(cloudDb, hhId).collection("batches")
             .whereArrayContains("memberUids", uid)
             .snapshots()
             .onEach { snap ->
@@ -171,8 +199,9 @@ class InventoryRepository(
     }
 
     fun syncTransactions(hhId: String, uid: String): Flow<Unit> {
+        val cloudDb = cloudDbIfSignedIn() ?: return emptyFlow()
         val path = "households/$hhId/transactions"
-        return hhDoc(hhId).collection("transactions")
+        return hhDoc(cloudDb, hhId).collection("transactions")
             .whereArrayContains("memberUids", uid)
             .snapshots()
             .onEach { snap ->
@@ -184,8 +213,9 @@ class InventoryRepository(
     }
 
     fun syncShopping(hhId: String, uid: String): Flow<Unit> {
+        val cloudDb = cloudDbIfSignedIn() ?: return emptyFlow()
         val path = "households/$hhId/shopping"
-        return hhDoc(hhId).collection("shopping")
+        return hhDoc(cloudDb, hhId).collection("shopping")
             .whereArrayContains("memberUids", uid)
             .snapshots()
             .onEach { snap ->
@@ -198,8 +228,9 @@ class InventoryRepository(
     }
 
     fun syncMeta(hhId: String, uid: String): Flow<Unit> {
+        val cloudDb = cloudDbIfSignedIn() ?: return emptyFlow()
         val path = "households/$hhId/meta"
-        return hhDoc(hhId).collection("meta")
+        return hhDoc(cloudDb, hhId).collection("meta")
             .whereArrayContains("memberUids", uid)
             .snapshots()
             .onEach { snap ->
@@ -212,8 +243,9 @@ class InventoryRepository(
     }
 
     fun syncMessages(hhId: String, uid: String): Flow<Unit> {
+        val cloudDb = cloudDbIfSignedIn() ?: return emptyFlow()
         val path = "households/$hhId/messages"
-        return hhDoc(hhId).collection("messages")
+        return hhDoc(cloudDb, hhId).collection("messages")
             .whereArrayContains("memberUids", uid)
             .snapshots()
             .onEach { snap ->
@@ -227,7 +259,7 @@ class InventoryRepository(
     private fun handleStreamError(error: Throwable, uid: String, path: String): Nothing {
         val fsErr = error.unwrapFirestoreException()
         if (fsErr == null && error is CancellationException) throw error
-        if (auth.currentUser?.uid == uid) {
+        if (auth?.currentUser?.uid == uid) {
             handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
         }
         throw error
@@ -386,27 +418,29 @@ class InventoryRepository(
             dao.upsertBatch(batchEntity)
             dao.upsertTransaction(txEntity)
 
-            // 2. Commit atomic Firestore WriteBatch (with offline-tolerant short await)
-            val wb = db.batch()
-            wb.set(
-                hhDoc(householdId).collection("products").document(prodId),
-                productCreateMap(prodEntity, members)
-            )
-            pkgEntities.forEach { pkg ->
+            // 2. Optionally mirror to Firestore when signed in with Google
+            pushToCloudSafely(OperationType.CREATE, path) { cloudDb ->
+                val wb = cloudDb.batch()
                 wb.set(
-                    hhDoc(householdId).collection("packages").document(pkg.id),
-                    packageCreateMap(pkg, members)
+                    hhDoc(cloudDb, householdId).collection("products").document(prodId),
+                    productCreateMap(prodEntity, members)
                 )
+                pkgEntities.forEach { pkg ->
+                    wb.set(
+                        hhDoc(cloudDb, householdId).collection("packages").document(pkg.id),
+                        packageCreateMap(pkg, members)
+                    )
+                }
+                wb.set(
+                    hhDoc(cloudDb, householdId).collection("batches").document(batchEntity.id),
+                    batchCreateMap(batchEntity, members)
+                )
+                wb.set(
+                    hhDoc(cloudDb, householdId).collection("transactions").document(txEntity.id),
+                    txCreateMap(txEntity, members)
+                )
+                wb.commit().await()
             }
-            wb.set(
-                hhDoc(householdId).collection("batches").document(batchEntity.id),
-                batchCreateMap(batchEntity, members)
-            )
-            wb.set(
-                hhDoc(householdId).collection("transactions").document(txEntity.id),
-                txCreateMap(txEntity, members)
-            )
-            withTimeoutOrNull(8_000L) { wb.commit().await() }
             Result.success(prodId)
         } catch (e: CancellationException) {
             throw e
@@ -599,39 +633,41 @@ class InventoryRepository(
             if (updatedBatches.isNotEmpty()) dao.upsertBatches(updatedBatches)
             dao.upsertTransaction(txEntity)
 
-            // Firestore atomic WriteBatch (partial updates preserving createdAt!)
-            val wb = db.batch()
-            val prodUpdate = mutableMapOf<String, Any?>(
-                "currentQuantity" to newQty,
-                "packageCount" to activePkgCount.toLong(),
-                "nearestExpirationMs" to nearestExp,
-                "lastUsedEpochMs" to now,
-                "updatedAt" to FieldValue.serverTimestamp(),
-            ).filterValues { it != null }
-            wb.update(hhDoc(product.householdId).collection("products").document(product.id), prodUpdate)
-            updatedPkgs.forEach { pkg ->
-                wb.update(
-                    hhDoc(product.householdId).collection("packages").document(pkg.id),
-                    mapOf(
-                        "remainingQuantity" to pkg.remainingQuantity,
-                        "state" to pkg.state,
-                        "openedEpochMs" to (pkg.openedEpochMs ?: now),
-                        "updatedAt" to FieldValue.serverTimestamp(),
+            // Firestore atomic WriteBatch when signed in with Google (partial updates preserving createdAt!)
+            pushToCloudSafely(OperationType.UPDATE, path) { cloudDb ->
+                val wb = cloudDb.batch()
+                val prodUpdate = mutableMapOf<String, Any?>(
+                    "currentQuantity" to newQty,
+                    "packageCount" to activePkgCount.toLong(),
+                    "nearestExpirationMs" to nearestExp,
+                    "lastUsedEpochMs" to now,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ).filterValues { it != null }
+                wb.update(hhDoc(cloudDb, product.householdId).collection("products").document(product.id), prodUpdate)
+                updatedPkgs.forEach { pkg ->
+                    wb.update(
+                        hhDoc(cloudDb, product.householdId).collection("packages").document(pkg.id),
+                        mapOf(
+                            "remainingQuantity" to pkg.remainingQuantity,
+                            "state" to pkg.state,
+                            "openedEpochMs" to (pkg.openedEpochMs ?: now),
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        )
                     )
-                )
-            }
-            updatedBatches.forEach { bat ->
-                wb.update(
-                    hhDoc(product.householdId).collection("batches").document(bat.id),
-                    mapOf(
-                        "remainingQuantity" to bat.remainingQuantity,
-                        "status" to bat.status,
-                        "updatedAt" to FieldValue.serverTimestamp(),
+                }
+                updatedBatches.forEach { bat ->
+                    wb.update(
+                        hhDoc(cloudDb, product.householdId).collection("batches").document(bat.id),
+                        mapOf(
+                            "remainingQuantity" to bat.remainingQuantity,
+                            "status" to bat.status,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        )
                     )
-                )
+                }
+                wb.set(hhDoc(cloudDb, product.householdId).collection("transactions").document(txEntity.id), txCreateMap(txEntity, members))
+                wb.commit().await()
             }
-            wb.set(hhDoc(product.householdId).collection("transactions").document(txEntity.id), txCreateMap(txEntity, members))
-            withTimeoutOrNull(8_000L) { wb.commit().await() }
             Result.success(newQty)
         } catch (e: CancellationException) {
             throw e
@@ -758,21 +794,23 @@ class InventoryRepository(
             dao.upsertBatch(newBatch)
             dao.upsertTransaction(tx)
 
-            val wb = db.batch()
-            val updateMap = mutableMapOf<String, Any?>(
-                "currentQuantity" to newQty,
-                "packageCount" to newPkgCount.toLong(),
-                "avgPurchasePrice" to newAvgPrice,
-                "lastPurchasePrice" to (if (price > 0.0) price else product.lastPurchasePrice),
-                "nearestExpirationMs" to newNearestExp,
-                "lastUsedEpochMs" to now,
-                "updatedAt" to FieldValue.serverTimestamp(),
-            ).filterValues { it != null }
-            wb.update(hhDoc(product.householdId).collection("products").document(product.id), updateMap)
-            newPkgs.forEach { wb.set(hhDoc(product.householdId).collection("packages").document(it.id), packageCreateMap(it, members)) }
-            wb.set(hhDoc(product.householdId).collection("batches").document(newBatch.id), batchCreateMap(newBatch, members))
-            wb.set(hhDoc(product.householdId).collection("transactions").document(tx.id), txCreateMap(tx, members))
-            withTimeoutOrNull(8_000L) { wb.commit().await() }
+            pushToCloudSafely(OperationType.UPDATE, path) { cloudDb ->
+                val wb = cloudDb.batch()
+                val updateMap = mutableMapOf<String, Any?>(
+                    "currentQuantity" to newQty,
+                    "packageCount" to newPkgCount.toLong(),
+                    "avgPurchasePrice" to newAvgPrice,
+                    "lastPurchasePrice" to (if (price > 0.0) price else product.lastPurchasePrice),
+                    "nearestExpirationMs" to newNearestExp,
+                    "lastUsedEpochMs" to now,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ).filterValues { it != null }
+                wb.update(hhDoc(cloudDb, product.householdId).collection("products").document(product.id), updateMap)
+                newPkgs.forEach { wb.set(hhDoc(cloudDb, product.householdId).collection("packages").document(it.id), packageCreateMap(it, members)) }
+                wb.set(hhDoc(cloudDb, product.householdId).collection("batches").document(newBatch.id), batchCreateMap(newBatch, members))
+                wb.set(hhDoc(cloudDb, product.householdId).collection("transactions").document(tx.id), txCreateMap(tx, members))
+                wb.commit().await()
+            }
             Result.success(newQty)
         } catch (e: CancellationException) {
             throw e
@@ -802,8 +840,13 @@ class InventoryRepository(
             val now = System.currentTimeMillis()
             val safeMove = moveQty.coerceIn(0.0, product.currentQuantity)
 
-            // Update batch location split preserving exact sum
-            val wb = db.batch()
+            // Update batch location split preserving exact sum (Room first, cloud optional)
+            val movedWholeBatches = mutableListOf<String>()
+            val splitBatches = mutableListOf<Pair<String, Double>>()
+            val createdBatches = mutableListOf<BatchEntity>()
+            val movedPkgIds = mutableListOf<String>()
+            var updatedProductDefaultLoc = false
+
             val activeFromBatches = batches.filter {
                 it.status == BatchStatus.ACTIVE && it.remainingQuantity > 0.0 && it.locationId == fromLocationId
             }
@@ -811,7 +854,6 @@ class InventoryRepository(
             for (bat in activeFromBatches) {
                 if (remainingToMove <= 1e-6) break
                 if (bat.remainingQuantity <= remainingToMove + 1e-6) {
-                    // Move whole batch
                     val updated = BatchEntity(
                         id = bat.id, householdId = bat.householdId, productId = bat.productId,
                         initialQuantity = bat.initialQuantity, remainingQuantity = bat.remainingQuantity,
@@ -821,13 +863,9 @@ class InventoryRepository(
                         createdEpochMs = bat.createdEpochMs, updatedEpochMs = now,
                     )
                     dao.upsertBatch(updated)
-                    wb.update(
-                        hhDoc(product.householdId).collection("batches").document(bat.id),
-                        mapOf("locationId" to toLocationId, "updatedAt" to FieldValue.serverTimestamp())
-                    )
+                    movedWholeBatches += bat.id
                     remainingToMove = MeasurementEngine.roundSafe(remainingToMove - bat.remainingQuantity, 4)
                 } else {
-                    // Split batch into source remainder + destination batch (total unchanged!)
                     val stayQty = MeasurementEngine.roundSafe(bat.remainingQuantity - remainingToMove, 4)
                     val stayEntity = BatchEntity(
                         id = bat.id, householdId = bat.householdId, productId = bat.productId,
@@ -847,19 +885,12 @@ class InventoryRepository(
                     )
                     dao.upsertBatch(stayEntity)
                     dao.upsertBatch(destEntity)
-                    wb.update(
-                        hhDoc(product.householdId).collection("batches").document(bat.id),
-                        mapOf("remainingQuantity" to stayQty, "updatedAt" to FieldValue.serverTimestamp())
-                    )
-                    wb.set(
-                        hhDoc(product.householdId).collection("batches").document(destEntity.id),
-                        batchCreateMap(destEntity, members)
-                    )
+                    splitBatches += bat.id to stayQty
+                    createdBatches += destEntity
                     remainingToMove = 0.0
                 }
             }
 
-            // If moving all stock, also update product default location and active packages
             if (safeMove >= product.currentQuantity - 1e-4) {
                 packages.filter { it.state != PackageState.EMPTY && it.locationId == fromLocationId }.forEach { pkg ->
                     val movedPkg = PackageEntity(
@@ -870,10 +901,7 @@ class InventoryRepository(
                         createdEpochMs = pkg.createdEpochMs, updatedEpochMs = now,
                     )
                     dao.upsertPackage(movedPkg)
-                    wb.update(
-                        hhDoc(product.householdId).collection("packages").document(pkg.id),
-                        mapOf("locationId" to toLocationId, "updatedAt" to FieldValue.serverTimestamp())
-                    )
+                    movedPkgIds += pkg.id
                 }
                 dao.upsertProduct(
                     ProductEntity(
@@ -889,10 +917,7 @@ class InventoryRepository(
                         createdEpochMs = product.createdEpochMs, updatedEpochMs = now,
                     )
                 )
-                wb.update(
-                    hhDoc(product.householdId).collection("products").document(product.id),
-                    mapOf("defaultLocationId" to toLocationId, "lastUsedEpochMs" to now, "updatedAt" to FieldValue.serverTimestamp())
-                )
+                updatedProductDefaultLoc = true
             }
 
             val tx = TransactionEntity(
@@ -903,8 +928,42 @@ class InventoryRepository(
                 actorUid = uid, actorName = actorName(), note = null, timestampEpochMs = now,
             )
             dao.upsertTransaction(tx)
-            wb.set(hhDoc(product.householdId).collection("transactions").document(tx.id), txCreateMap(tx, members))
-            withTimeoutOrNull(8_000L) { wb.commit().await() }
+
+            pushToCloudSafely(OperationType.UPDATE, path) { cloudDb ->
+                val wb = cloudDb.batch()
+                movedWholeBatches.forEach { batId ->
+                    wb.update(
+                        hhDoc(cloudDb, product.householdId).collection("batches").document(batId),
+                        mapOf("locationId" to toLocationId, "updatedAt" to FieldValue.serverTimestamp())
+                    )
+                }
+                splitBatches.forEach { (batId, stayQty) ->
+                    wb.update(
+                        hhDoc(cloudDb, product.householdId).collection("batches").document(batId),
+                        mapOf("remainingQuantity" to stayQty, "updatedAt" to FieldValue.serverTimestamp())
+                    )
+                }
+                createdBatches.forEach { destEntity ->
+                    wb.set(
+                        hhDoc(cloudDb, product.householdId).collection("batches").document(destEntity.id),
+                        batchCreateMap(destEntity, members)
+                    )
+                }
+                movedPkgIds.forEach { pkgId ->
+                    wb.update(
+                        hhDoc(cloudDb, product.householdId).collection("packages").document(pkgId),
+                        mapOf("locationId" to toLocationId, "updatedAt" to FieldValue.serverTimestamp())
+                    )
+                }
+                if (updatedProductDefaultLoc) {
+                    wb.update(
+                        hhDoc(cloudDb, product.householdId).collection("products").document(product.id),
+                        mapOf("defaultLocationId" to toLocationId, "lastUsedEpochMs" to now, "updatedAt" to FieldValue.serverTimestamp())
+                    )
+                }
+                wb.set(hhDoc(cloudDb, product.householdId).collection("transactions").document(tx.id), txCreateMap(tx, members))
+                wb.commit().await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -972,8 +1031,8 @@ class InventoryRepository(
                 "nearestExpirationMs" to nearestExpirationMs,
                 "updatedAt" to FieldValue.serverTimestamp(),
             ).filterValues { it != null }
-            withTimeoutOrNull(8_000L) {
-                hhDoc(product.householdId).collection("products").document(product.id).update(updateMap).await()
+            pushToCloudSafely(OperationType.UPDATE, path) { cloudDb ->
+                hhDoc(cloudDb, product.householdId).collection("products").document(product.id).update(updateMap).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1004,8 +1063,8 @@ class InventoryRepository(
                     createdEpochMs = pkg.createdEpochMs, updatedEpochMs = now,
                 )
             )
-            withTimeoutOrNull(8_000L) {
-                hhDoc(pkg.householdId).collection("packages").document(pkg.id).update(
+            pushToCloudSafely(OperationType.UPDATE, path) { cloudDb ->
+                hhDoc(cloudDb, pkg.householdId).collection("packages").document(pkg.id).update(
                     mapOf(
                         "state" to next.name,
                         "openedEpochMs" to (if (next == PackageState.OPENED) now else (pkg.openedEpochMs ?: now)),
@@ -1029,11 +1088,13 @@ class InventoryRepository(
             dao.deletePackagesForProduct(product.id)
             dao.deleteBatchesForProduct(product.id)
             dao.deleteProduct(product.id)
-            val wb = db.batch()
-            packages.forEach { wb.delete(hhDoc(product.householdId).collection("packages").document(it.id)) }
-            batches.forEach { wb.delete(hhDoc(product.householdId).collection("batches").document(it.id)) }
-            wb.delete(hhDoc(product.householdId).collection("products").document(product.id))
-            withTimeoutOrNull(8_000L) { wb.commit().await() }
+            pushToCloudSafely(OperationType.DELETE, path) { cloudDb ->
+                val wb = cloudDb.batch()
+                packages.forEach { wb.delete(hhDoc(cloudDb, product.householdId).collection("packages").document(it.id)) }
+                batches.forEach { wb.delete(hhDoc(cloudDb, product.householdId).collection("batches").document(it.id)) }
+                wb.delete(hhDoc(cloudDb, product.householdId).collection("products").document(product.id))
+                wb.commit().await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1111,8 +1172,8 @@ class InventoryRepository(
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             ).filterValues { it != null }
-            withTimeoutOrNull(8_000L) {
-                hhDoc(householdId).collection("shopping").document(id).set(payload).await()
+            pushToCloudSafely(OperationType.CREATE, path) { cloudDb ->
+                hhDoc(cloudDb, householdId).collection("shopping").document(id).set(payload).await()
             }
             Result.success(true)
         } catch (e: CancellationException) {
@@ -1198,8 +1259,8 @@ class InventoryRepository(
                 "productId" to linkedProductId,
                 "updatedAt" to FieldValue.serverTimestamp(),
             ).filterValues { it != null }
-            withTimeoutOrNull(8_000L) {
-                hhDoc(item.householdId).collection("shopping").document(item.id).update(updateMap).await()
+            pushToCloudSafely(OperationType.UPDATE, path) { cloudDb ->
+                hhDoc(cloudDb, item.householdId).collection("shopping").document(item.id).update(updateMap).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1215,8 +1276,8 @@ class InventoryRepository(
         return try {
             requireUserId()
             dao.deleteShoppingItem(item.id)
-            withTimeoutOrNull(8_000L) {
-                hhDoc(item.householdId).collection("shopping").document(item.id).delete().await()
+            pushToCloudSafely(OperationType.DELETE, path) { cloudDb ->
+                hhDoc(cloudDb, item.householdId).collection("shopping").document(item.id).delete().await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1275,8 +1336,8 @@ class InventoryRepository(
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             ).filterValues { it != null }
-            withTimeoutOrNull(8_000L) {
-                hhDoc(householdId).collection("meta").document(id).set(payload).await()
+            pushToCloudSafely(OperationType.CREATE, path) { cloudDb ->
+                hhDoc(cloudDb, householdId).collection("meta").document(id).set(payload).await()
             }
             Result.success(code)
         } catch (e: CancellationException) {
@@ -1318,8 +1379,8 @@ class InventoryRepository(
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
-            withTimeoutOrNull(8_000L) {
-                hhDoc(householdId).collection("messages").document(id).set(payload).await()
+            pushToCloudSafely(OperationType.CREATE, path) { cloudDb ->
+                hhDoc(cloudDb, householdId).collection("messages").document(id).set(payload).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {

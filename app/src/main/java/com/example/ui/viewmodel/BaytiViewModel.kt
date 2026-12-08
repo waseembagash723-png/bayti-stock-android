@@ -41,6 +41,7 @@ import com.example.domain.model.ShoppingItem
 import com.example.domain.model.ShoppingSuggestion
 import com.example.domain.model.SyncStatus
 import com.example.ui.theme.AppThemeMode
+import com.example.util.LocalOfflineEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -65,8 +66,9 @@ sealed interface AiTaskState {
 data class BaytiUiState(
     val initialized: Boolean = false,
     val currentUserId: String = "",
+    val isLocalOfflineMode: Boolean = false,
     val prefs: UserPrefs = UserPrefs(),
-    val syncStatus: SyncStatus = SyncStatus.SYNCING,
+    val syncStatus: SyncStatus = SyncStatus.OFFLINE,
     val errorBanner: String? = null,
     val snackbarMessage: String? = null,
     val households: List<Household> = emptyList(),
@@ -117,9 +119,17 @@ class BaytiViewModel(
     private val settingsStore: SettingsStore,
     private val localDb: BaytiDatabase,
     private val currentUserId: String,
+    private val isLocalOfflineMode: Boolean = false,
+    private val isOnlineCheck: () -> Boolean = { true },
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(BaytiUiState(currentUserId = currentUserId))
+    private val _state = MutableStateFlow(
+        BaytiUiState(
+            currentUserId = currentUserId,
+            isLocalOfflineMode = isLocalOfflineMode,
+            syncStatus = if (isLocalOfflineMode) SyncStatus.OFFLINE else SyncStatus.SYNCING,
+        )
+    )
     val state: StateFlow<BaytiUiState> = _state.asStateFlow()
 
     private var activeHouseholdJobs: MutableList<Job> = mutableListOf()
@@ -150,6 +160,34 @@ class BaytiViewModel(
                 }
             }
         }
+        // Local Offline Mode: instant Room setup with ZERO network calls or login walls
+        if (isLocalOfflineMode) {
+            viewModelScope.launch {
+                val prefs = settingsStore.prefsFlow.first()
+                val defaultName = if (prefs.isArabic) "بيتي" else "My Home"
+                val ownerLabel = if (prefs.isArabic) "صاحب المنزل" else "Home Owner"
+                val hhId = householdRepo.ensureLocalDefaultHousehold(
+                    defaultName = defaultName,
+                    currency = prefs.currency,
+                    ownerLabel = ownerLabel,
+                )
+                val targetId = prefs.activeHouseholdId?.takeIf { id ->
+                    _state.value.households.any { it.id == id }
+                } ?: hhId
+                settingsStore.setActiveHouseholdId(targetId)
+                attachHouseholdStreams(targetId)
+                _state.update {
+                    it.copy(
+                        initialized = true,
+                        isLocalOfflineMode = true,
+                        syncStatus = SyncStatus.OFFLINE,
+                        errorBanner = null,
+                    )
+                }
+            }
+            return
+        }
+
         // Start cloud households listener (two-tier Flow error unwrapping)
         globalSyncJobs += viewModelScope.launch {
             householdRepo.observeCloudHouseholds(currentUserId)
@@ -157,22 +195,27 @@ class BaytiViewModel(
                     val fsErr = error.unwrapFirestoreException()
                     if (fsErr == null && error is CancellationException) throw error
                     Log.w(VM_TAG, "Cloud households sync error", fsErr ?: error)
-                    _state.update {
-                        it.copy(
-                            syncStatus = SyncStatus.OFFLINE,
-                            errorBanner = fsErr?.localizedMessage ?: error.localizedMessage,
-                        )
-                    }
+                    _state.update { it.copy(syncStatus = SyncStatus.OFFLINE) }
                 }
                 .collect {
                     _state.update { it.copy(syncStatus = SyncStatus.SYNCED, errorBanner = null) }
                 }
         }
 
-        // Ensure Firestore profile & personal household document exist
+        // Ensure Firestore profile & personal household document exist (gracefully offline-tolerant)
         viewModelScope.launch {
             val prefs = settingsStore.prefsFlow.first()
             val defaultName = if (prefs.isArabic) "بيتي" else "My Home"
+            if (!isOnlineCheck()) {
+                val localId = householdRepo.ensureLocalDefaultHousehold(
+                    defaultName = defaultName,
+                    currency = prefs.currency,
+                    ownerLabel = if (prefs.isArabic) "صاحب المنزل" else "Owner",
+                )
+                attachHouseholdStreams(prefs.activeHouseholdId ?: localId)
+                _state.update { it.copy(initialized = true, syncStatus = SyncStatus.OFFLINE, errorBanner = null) }
+                return@launch
+            }
             val result = householdRepo.ensureUserAndDefaultHousehold(
                 defaultName = defaultName,
                 language = prefs.language,
@@ -183,18 +226,15 @@ class BaytiViewModel(
             result.onSuccess { hhId ->
                 settingsStore.setActiveHouseholdId(hhId)
                 attachHouseholdStreams(hhId)
-                _state.update { it.copy(initialized = true, syncStatus = SyncStatus.SYNCED) }
-            }.onFailure { err ->
+                _state.update { it.copy(initialized = true, syncStatus = SyncStatus.SYNCED, errorBanner = null) }
+            }.onFailure {
                 val fallbackHhId = "hh_${currentUserId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(110)}"
                 attachHouseholdStreams(fallbackHhId)
                 _state.update {
                     it.copy(
                         initialized = true,
                         syncStatus = SyncStatus.OFFLINE,
-                        errorBanner = if (prefs.isArabic)
-                            "العمل في الوضع المحلي (غير متصل): ${err.localizedMessage ?: ""}"
-                        else
-                            "Working offline: ${err.localizedMessage ?: ""}",
+                        errorBanner = null,
                     )
                 }
             }
@@ -269,32 +309,41 @@ class BaytiViewModel(
             }
         }
 
-        // 3. Real-time Cloud Firestore -> Room snapshot mirror streams (with safe error unwrapping)
-        val cloudFlows = listOf(
-            inventoryRepo.syncProducts(householdId, currentUserId),
-            inventoryRepo.syncPackages(householdId, currentUserId),
-            inventoryRepo.syncBatches(householdId, currentUserId),
-            inventoryRepo.syncTransactions(householdId, currentUserId),
-            inventoryRepo.syncShopping(householdId, currentUserId),
-            inventoryRepo.syncMeta(householdId, currentUserId),
-            inventoryRepo.syncMessages(householdId, currentUserId),
-            householdRepo.observeCloudMembers(householdId, currentUserId).catch { e -> throw e },
-        )
-        cloudFlows.forEach { flow ->
-            activeHouseholdJobs += viewModelScope.launch {
-                flow.catch { error ->
-                    val fsErr = error.unwrapFirestoreException()
-                    if (fsErr == null && error is CancellationException) throw error
-                    Log.w(VM_TAG, "Subcollection sync error", fsErr ?: error)
-                    _state.update { it.copy(syncStatus = SyncStatus.OFFLINE) }
-                }.collect {
-                    _state.update { it.copy(syncStatus = SyncStatus.SYNCED) }
+        // 3. Real-time Cloud Firestore -> Room snapshot mirror streams (ONLY when signed in with Google)
+        if (!isLocalOfflineMode) {
+            val cloudFlows = listOf(
+                inventoryRepo.syncProducts(householdId, currentUserId),
+                inventoryRepo.syncPackages(householdId, currentUserId),
+                inventoryRepo.syncBatches(householdId, currentUserId),
+                inventoryRepo.syncTransactions(householdId, currentUserId),
+                inventoryRepo.syncShopping(householdId, currentUserId),
+                inventoryRepo.syncMeta(householdId, currentUserId),
+                inventoryRepo.syncMessages(householdId, currentUserId),
+                householdRepo.observeCloudMembers(householdId, currentUserId).catch { e -> throw e },
+            )
+            cloudFlows.forEach { flow ->
+                activeHouseholdJobs += viewModelScope.launch {
+                    flow.catch { error ->
+                        val fsErr = error.unwrapFirestoreException()
+                        if (fsErr == null && error is CancellationException) throw error
+                        Log.w(VM_TAG, "Subcollection sync error", fsErr ?: error)
+                        _state.update { it.copy(syncStatus = SyncStatus.OFFLINE) }
+                    }.collect {
+                        _state.update { it.copy(syncStatus = SyncStatus.SYNCED) }
+                    }
                 }
             }
         }
     }
 
     fun triggerManualSync() {
+        if (isLocalOfflineMode) {
+            showMessage(
+                if (_state.value.isArabic) "بياناتك محفوظة محلياً على جهازك وتعمل بدون إنترنت"
+                else "Your data is saved locally on your device (offline mode)"
+            )
+            return
+        }
         val hhId = _state.value.activeHousehold?.id ?: return
         _state.update { it.copy(syncStatus = SyncStatus.SYNCING, errorBanner = null) }
         observedHouseholdId = null
@@ -554,33 +603,78 @@ class BaytiViewModel(
         if (text.isBlank()) return
         viewModelScope.launch {
             _state.update { it.copy(bulkAiState = AiTaskState.Loading, bulkVisionNote = null) }
-            val result = aiService.extractBulkInventoryFromText(text, s.allCategories, s.customUnits, s.allLocations)
-            result.onSuccess { items ->
-                if (items.isEmpty()) {
+            if (!isOnlineCheck()) {
+                val localItems = LocalOfflineEngine.parseBulkTextOffline(text, s.customUnits)
+                if (localItems.isEmpty()) {
                     _state.update {
                         it.copy(
                             bulkAiState = AiTaskState.Error(
-                                if (s.isArabic) "لم يتم التعرف على منتجات. حاول كتابة الأسماء والكميات بوضوح."
-                                else "No products detected. Please describe product names and quantities clearly."
+                                if (s.isArabic) "اكتب المنتجات مفصولة بفاصلة أو سطر جديد، مثل: 5 كيلو أرز، 2 لتر زيت"
+                                else "Write items separated by commas or new lines, e.g. 5 kg rice, 2 L oil"
                             )
                         )
+                    }
+                } else {
+                    _state.update { it.copy(bulkAiState = AiTaskState.Idle, bulkDrafts = localItems) }
+                    showMessage(
+                        if (s.isArabic) "تم التحليل محلياً بدون إنترنت (${localItems.size} صنف) — راجعها ثم احفظ"
+                        else "Parsed locally offline (${localItems.size} items) — review & save"
+                    )
+                }
+                return@launch
+            }
+            val result = aiService.extractBulkInventoryFromText(text, s.allCategories, s.customUnits, s.allLocations)
+            result.onSuccess { items ->
+                if (items.isEmpty()) {
+                    val fallback = LocalOfflineEngine.parseBulkTextOffline(text, s.customUnits)
+                    if (fallback.isNotEmpty()) {
+                        _state.update { it.copy(bulkAiState = AiTaskState.Idle, bulkDrafts = fallback) }
+                    } else {
+                        _state.update {
+                            it.copy(
+                                bulkAiState = AiTaskState.Error(
+                                    if (s.isArabic) "لم يتم التعرف على منتجات. حاول كتابة الأسماء والكميات بوضوح."
+                                    else "No products detected. Please describe product names and quantities clearly."
+                                )
+                            )
+                        }
                     }
                 } else {
                     _state.update { it.copy(bulkAiState = AiTaskState.Idle, bulkDrafts = items) }
                 }
             }.onFailure { e ->
-                val msg = when (e) {
-                    is TimeoutCancellationException ->
-                        if (s.isArabic) "انتهت مهلة التحليل، يرجى المحاولة مرة أخرى." else "AI extraction timed out. Please retry."
-                    else -> e.localizedMessage ?: if (s.isArabic) "تعذر الاتصال بالذكاء الاصطناعي." else "AI extraction failed."
+                val localItems = LocalOfflineEngine.parseBulkTextOffline(text, s.customUnits)
+                if (localItems.isNotEmpty()) {
+                    _state.update { it.copy(bulkAiState = AiTaskState.Idle, bulkDrafts = localItems) }
+                    showMessage(
+                        if (s.isArabic) "تم التحليل محلياً على جهازك (${localItems.size} صنف) — راجعها ثم احفظ"
+                        else "Parsed locally on device (${localItems.size} items) — review & save"
+                    )
+                } else {
+                    val msg = when (e) {
+                        is TimeoutCancellationException ->
+                            if (s.isArabic) "انتهت مهلة التحليل، حاول كتابة كل منتج في سطر مثل: 5 كيلو أرز" else "Timed out. Try one item per line."
+                        else -> if (s.isArabic) "لا يوجد اتصال بالإنترنت — اكتب المنتجات مثل: 5 كيلو أرز، 2 لتر زيت" else "Offline — format items like: 5 kg rice, 2 L oil"
+                    }
+                    _state.update { it.copy(bulkAiState = AiTaskState.Error(msg)) }
                 }
-                _state.update { it.copy(bulkAiState = AiTaskState.Error(msg)) }
             }
         }
     }
 
     fun analyzeCameraPhoto(bitmap: Bitmap, mode: CameraAnalysisMode) {
         val s = _state.value
+        if (!isOnlineCheck()) {
+            _state.update {
+                it.copy(
+                    bulkAiState = AiTaskState.Error(
+                        if (s.isArabic) "تحليل الصور الذكي يحتاج اتصالاً بالإنترنت. يمكنك إضافة المنتج يدوياً أو كتابة القائمة الآن بدون إنترنت!"
+                        else "Smart photo recognition needs internet. You can add items manually or by text right now offline!"
+                    )
+                )
+            }
+            return
+        }
         viewModelScope.launch {
             _state.update { it.copy(bulkAiState = AiTaskState.Loading, bulkVisionNote = null, detectedBarcode = null) }
             val result = aiService.analyzeProductImage(bitmap, mode, s.allCategories, s.customUnits, s.allLocations)
@@ -602,7 +696,7 @@ class BaytiViewModel(
                 val msg = when (e) {
                     is TimeoutCancellationException ->
                         if (s.isArabic) "انتهت مهلة تحليل الصورة، يرجى المحاولة مرة أخرى." else "Image analysis timed out. Please retry."
-                    else -> e.localizedMessage ?: "Image analysis failed."
+                    else -> if (s.isArabic) "تعذر تحليل الصورة حالياً (تأكد من الاتصال أو أضف المنتج يدوياً)." else (e.localizedMessage ?: "Image analysis failed.")
                 }
                 _state.update { it.copy(bulkAiState = AiTaskState.Error(msg)) }
             }
@@ -663,22 +757,55 @@ class BaytiViewModel(
         if (text.isBlank()) return
         viewModelScope.launch {
             _state.update { it.copy(actionsAiState = AiTaskState.Loading) }
-            val r = aiService.extractBatchActionsFromText(text, s.summaries, s.customUnits, s.allLocations)
-            r.onSuccess { actions ->
-                if (actions.isEmpty()) {
+            if (!isOnlineCheck()) {
+                val localActions = LocalOfflineEngine.parseConsumptionOffline(text, s.summaries, s.customUnits)
+                if (localActions.isEmpty()) {
                     _state.update {
                         it.copy(
                             actionsAiState = AiTaskState.Error(
-                                if (s.isArabic) "لم يتم العثور على عمليات استهلاك أو تعديل."
-                                else "No consumption or inventory actions detected."
+                                if (s.isArabic) "اكتب مثل: استهلكت 2 كيلو أرز، خلص السكر"
+                                else "Try: used 2 kg rice, sugar ran out"
                             )
                         )
                     }
                 } else {
+                    _state.update { it.copy(actionsAiState = AiTaskState.Idle, actionDrafts = localActions) }
+                }
+                return@launch
+            }
+            val r = aiService.extractBatchActionsFromText(text, s.summaries, s.customUnits, s.allLocations)
+            r.onSuccess { actions ->
+                if (actions.isEmpty()) {
+                    val fallback = LocalOfflineEngine.parseConsumptionOffline(text, s.summaries, s.customUnits)
+                    if (fallback.isNotEmpty()) {
+                        _state.update { it.copy(actionsAiState = AiTaskState.Idle, actionDrafts = fallback) }
+                    } else {
+                        _state.update {
+                            it.copy(
+                                actionsAiState = AiTaskState.Error(
+                                    if (s.isArabic) "لم يتم العثور على عمليات استهلاك أو تعديل."
+                                    else "No consumption or inventory actions detected."
+                                )
+                            )
+                        }
+                    }
+                } else {
                     _state.update { it.copy(actionsAiState = AiTaskState.Idle, actionDrafts = actions) }
                 }
-            }.onFailure { e ->
-                _state.update { it.copy(actionsAiState = AiTaskState.Error(e.localizedMessage ?: "AI extraction failed")) }
+            }.onFailure {
+                val fallback = LocalOfflineEngine.parseConsumptionOffline(text, s.summaries, s.customUnits)
+                if (fallback.isNotEmpty()) {
+                    _state.update { it.copy(actionsAiState = AiTaskState.Idle, actionDrafts = fallback) }
+                } else {
+                    _state.update {
+                        it.copy(
+                            actionsAiState = AiTaskState.Error(
+                                if (s.isArabic) "وضع بدون إنترنت — اكتب مثل: استهلكت 1 كيلو أرز"
+                                else "Offline — write e.g.: used 1 kg rice"
+                            )
+                        )
+                    }
+                }
             }
         }
     }
@@ -771,6 +898,14 @@ class BaytiViewModel(
 
     fun lookupBarcode(code: String) {
         if (code.isBlank()) return
+        val isAr = _state.value.isArabic
+        if (!isOnlineCheck()) {
+            showMessage(
+                if (isAr) "البحث عن الباركود عبر الإنترنت غير متاح حالياً — أضف المنتج يدوياً وسيُحفظ الباركود محلياً"
+                else "Online barcode lookup requires internet — add the item manually and the barcode will be saved locally"
+            )
+            return
+        }
         viewModelScope.launch {
             _state.update { it.copy(barcodeLoading = true, barcodeResult = null) }
             val res = barcodeRepo.lookup(code)
@@ -784,7 +919,7 @@ class BaytiViewModel(
         _state.update { s -> s.copy(bulkDrafts = s.bulkDrafts + item, barcodeResult = null) }
     }
 
-    // --- SMART CONVERSATIONAL ASSISTANT ---
+    // --- SMART CONVERSATIONAL ASSISTANT (Online Gemini + Instant Offline Local Room Q&A) ---
 
     fun sendAssistantMessage(text: String) {
         val clean = text.trim()
@@ -793,6 +928,27 @@ class BaytiViewModel(
         val hhId = s.activeHousehold?.id ?: return
         viewModelScope.launch {
             inventoryRepo.saveAssistantMessage(hhId, s.currentMemberUids, fromUser = true, text = clean)
+
+            val currencySym = CatalogDefaults.findCurrency(s.activeCurrency).symbol(s.isArabic)
+            fun buildLocalReply(): String = LocalOfflineEngine.answerFromLocalInventory(
+                question = clean,
+                isArabic = s.isArabic,
+                currencySymbol = currencySym,
+                summaries = s.summaries,
+                shoppingItems = s.shoppingItems,
+                suggestions = s.shoppingSuggestions,
+                locations = s.allLocations,
+                customUnits = s.customUnits,
+                monthlyReport = s.periodReport(ReportPeriod.MONTHLY),
+            )
+
+            if (!isOnlineCheck()) {
+                val localAnswer = buildLocalReply()
+                inventoryRepo.saveAssistantMessage(hhId, s.currentMemberUids, fromUser = false, text = localAnswer)
+                _state.update { it.copy(assistantState = AiTaskState.Idle) }
+                return@launch
+            }
+
             _state.update { it.copy(assistantState = AiTaskState.Loading) }
             val snapshot = InventoryAnalytics.buildLiveAssistantSnapshot(
                 householdName = s.activeHousehold.name,
@@ -816,13 +972,11 @@ class BaytiViewModel(
             reply.onSuccess { fullText ->
                 inventoryRepo.saveAssistantMessage(hhId, s.currentMemberUids, fromUser = false, text = fullText)
                 _state.update { it.copy(assistantState = AiTaskState.Idle) }
-            }.onFailure { e ->
-                val msg = when (e) {
-                    is TimeoutCancellationException ->
-                        if (s.isArabic) "انتهت مهلة رد المساعد، حاول مرة أخرى." else "Assistant timed out. Please try again."
-                    else -> e.localizedMessage ?: "Assistant failed."
-                }
-                _state.update { it.copy(assistantState = AiTaskState.Error(msg)) }
+            }.onFailure {
+                // Seamless grounded local fallback straight from Room database
+                val localAnswer = buildLocalReply()
+                inventoryRepo.saveAssistantMessage(hhId, s.currentMemberUids, fromUser = false, text = localAnswer)
+                _state.update { it.copy(assistantState = AiTaskState.Idle) }
             }
         }
     }

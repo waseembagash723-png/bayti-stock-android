@@ -25,6 +25,7 @@ data class UserPrefs(
     val expiryRemindersEnabled: Boolean = true,
     val activeHouseholdId: String? = null,
     val seenFirstMinuteBanner: Boolean = false,
+    val offlineModeStarted: Boolean = false,
 ) {
     val isArabic: Boolean get() = language != "en"
 }
@@ -38,6 +39,7 @@ class SettingsStore(private val context: Context) {
         val REMINDERS = booleanPreferencesKey("expiry_reminders")
         val ACTIVE_HOUSEHOLD = stringPreferencesKey("active_household_id")
         val SEEN_BANNER = booleanPreferencesKey("seen_first_minute_banner")
+        val OFFLINE_MODE_STARTED = booleanPreferencesKey("offline_mode_started")
     }
 
     val prefsFlow: Flow<UserPrefs> = context.baytiDataStore.data
@@ -53,6 +55,7 @@ class SettingsStore(private val context: Context) {
             expiryRemindersEnabled = p[Keys.REMINDERS] ?: true,
             activeHouseholdId = p[Keys.ACTIVE_HOUSEHOLD],
             seenFirstMinuteBanner = p[Keys.SEEN_BANNER] ?: false,
+            offlineModeStarted = p[Keys.OFFLINE_MODE_STARTED] ?: false,
         )
     }
 
@@ -86,5 +89,9 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setSeenFirstMinuteBanner(seen: Boolean) {
         context.baytiDataStore.edit { it[Keys.SEEN_BANNER] = seen }
+    }
+
+    suspend fun setOfflineModeStarted(started: Boolean) {
+        context.baytiDataStore.edit { it[Keys.OFFLINE_MODE_STARTED] = started }
     }
 }

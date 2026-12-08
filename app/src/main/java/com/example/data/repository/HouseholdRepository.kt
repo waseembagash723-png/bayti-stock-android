@@ -22,9 +22,13 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.snapshots
+import com.example.util.LOCAL_HOUSEHOLD_ID
+import com.example.util.LOCAL_USER_ID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.tasks.await
@@ -32,27 +36,36 @@ import java.util.Locale
 import java.util.UUID
 
 class HouseholdRepository(
-    private val db: FirebaseFirestore,
+    private val db: FirebaseFirestore?,
     private val localDb: BaytiDatabase,
-    private val auth: FirebaseAuth = Firebase.auth,
+    private val auth: FirebaseAuth? = runCatching { Firebase.auth }.getOrNull(),
 ) {
     constructor(context: Context, localDb: BaytiDatabase) : this(
-        db = FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        ),
+        db = runCatching {
+            FirebaseFirestore.getInstance(
+                context.applicationContext.getString(R.string.firestore_database_id)
+            )
+        }.getOrNull(),
         localDb = localDb,
+        auth = runCatching { Firebase.auth }.getOrNull(),
     )
 
     private val dao = localDb.dao()
 
+    private val isCloudSignedIn: Boolean
+        get() = db != null && auth?.currentUser != null
+
+    private fun requireCloudDb(): FirebaseFirestore =
+        db ?: throw IllegalStateException("Cloud sync is not available in offline mode.")
+
     private fun requireUserId(): String =
-        auth.currentUser?.uid
-            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+        auth?.currentUser?.uid
+            ?: throw IllegalStateException("Sign in with Google to use cloud sharing.")
 
     private fun currentDisplayName(): String =
-        auth.currentUser?.displayName?.takeIf { it.isNotBlank() }?.take(100)
-            ?: auth.currentUser?.email?.substringBefore("@")?.take(100)
-            ?: "Member"
+        auth?.currentUser?.displayName?.takeIf { it.isNotBlank() }?.take(100)
+            ?: auth?.currentUser?.email?.substringBefore("@")?.take(100)
+            ?: "صاحب المنزل"
 
     private fun generateInviteCode(): String {
         val raw = UUID.randomUUID().toString().replace("-", "").uppercase(Locale.ROOT)
@@ -68,9 +81,47 @@ class HouseholdRepository(
     fun observeLocalMembers(householdId: String): Flow<List<HouseholdMember>> =
         dao.observeMembers(householdId).map { list -> list.map { it.toDomain() } }
 
+    /**
+     * Ensures at least one local Room household exists immediately with ZERO internet or sign-in.
+     */
+    suspend fun ensureLocalDefaultHousehold(
+        defaultName: String,
+        currency: String,
+        ownerLabel: String,
+    ): String {
+        val existing = dao.observeHouseholds().first()
+        if (existing.isNotEmpty()) return existing.first().id
+        val now = System.currentTimeMillis()
+        val entity = HouseholdEntity(
+            id = LOCAL_HOUSEHOLD_ID,
+            ownerId = LOCAL_USER_ID,
+            name = defaultName.ifBlank { "بيتي" }.take(100),
+            inviteCode = "LOCAL",
+            memberUidsCsv = LOCAL_USER_ID,
+            currency = currency.ifBlank { "SAR" }.take(8),
+            createdEpochMs = now,
+            updatedEpochMs = now,
+        )
+        dao.upsertHousehold(entity)
+        dao.upsertMembers(
+            listOf(
+                HouseholdMemberEntity(
+                    id = "${LOCAL_HOUSEHOLD_ID}_$LOCAL_USER_ID",
+                    householdId = LOCAL_HOUSEHOLD_ID,
+                    userId = LOCAL_USER_ID,
+                    displayName = ownerLabel.ifBlank { "صاحب المنزل" },
+                    role = HouseholdRole.OWNER.name,
+                    joinedEpochMs = now,
+                )
+            )
+        )
+        return LOCAL_HOUSEHOLD_ID
+    }
+
     fun observeCloudHouseholds(userId: String): Flow<List<Household>> {
+        val cloudDb = db ?: return emptyFlow()
         val path = "households"
-        return db.collection(path)
+        return cloudDb.collection(path)
             .whereArrayContains("memberUids", userId)
             .snapshots()
             .map { snap ->
@@ -83,7 +134,7 @@ class HouseholdRepository(
             .catch { error ->
                 val fsErr = error.unwrapFirestoreException()
                 if (fsErr == null && error is CancellationException) throw error
-                if (auth.currentUser?.uid == userId) {
+                if (auth?.currentUser?.uid == userId) {
                     handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
                 }
                 throw error
@@ -91,8 +142,9 @@ class HouseholdRepository(
     }
 
     fun observeCloudMembers(householdId: String, userId: String): Flow<List<HouseholdMember>> {
+        val cloudDb = db ?: return emptyFlow()
         val path = "households/$householdId/members"
-        return db.collection("households").document(householdId).collection("members")
+        return cloudDb.collection("households").document(householdId).collection("members")
             .whereArrayContains("memberUids", userId)
             .snapshots()
             .map { snap ->
@@ -105,7 +157,7 @@ class HouseholdRepository(
             .catch { error ->
                 val fsErr = error.unwrapFirestoreException()
                 if (fsErr == null && error is CancellationException) throw error
-                if (auth.currentUser?.uid == userId) {
+                if (auth?.currentUser?.uid == userId) {
                     handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
                 }
                 throw error
@@ -131,10 +183,13 @@ class HouseholdRepository(
         val personalHhId = sanitizeId("hh_$uid")
         val now = System.currentTimeMillis()
         val displayName = currentDisplayName()
-        val email = auth.currentUser?.email?.take(160)
+        val email = auth?.currentUser?.email?.take(160)
+        val cloudDb = db ?: return Result.success(
+            ensureLocalDefaultHousehold(defaultName, currency, displayName)
+        )
 
         return try {
-            val userRef = db.collection("users").document(uid)
+            val userRef = cloudDb.collection("users").document(uid)
             val existingUserSnap = userRef.get().await()
             val existingProfile = if (existingUserSnap.exists()) {
                 existingUserSnap.toObject(UserProfileFs::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -143,7 +198,7 @@ class HouseholdRepository(
             val targetHhId = existingProfile?.activeHouseholdId?.takeIf { it.isNotBlank() } ?: personalHhId
 
             // Ensure personal household exists if targeting it
-            val hhRef = db.collection("households").document(targetHhId)
+            val hhRef = cloudDb.collection("households").document(targetHhId)
             val hhSnap = try { hhRef.get().await() } catch (_: Exception) { null }
             val resolvedHhId = if (hhSnap != null && hhSnap.exists()) {
                 val fs = hhSnap.toObject(HouseholdFs::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -214,8 +269,9 @@ class HouseholdRepository(
         displayName: String,
         now: Long,
     ): Household {
+        val cloudDb = requireCloudDb()
         val code = generateInviteCode()
-        val hhRef = db.collection("households").document(householdId)
+        val hhRef = cloudDb.collection("households").document(householdId)
         val hhPayload = mapOf(
             "ownerId" to uid,
             "name" to name.trim().take(120),
@@ -236,7 +292,7 @@ class HouseholdRepository(
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp(),
         )
-        db.collection("invite_codes").document(code).set(invitePayload).await()
+        cloudDb.collection("invite_codes").document(code).set(invitePayload).await()
 
         // Create owner membership doc
         val memberPayload = mapOf(
@@ -280,9 +336,37 @@ class HouseholdRepository(
         val cleanName = name.trim().take(120)
         if (cleanName.isBlank()) return Result.failure(IllegalArgumentException("Household name is required."))
         val hhId = "hh_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+        val safeCurrency = currency.ifBlank { "SAR" }.take(8)
+        val now = System.currentTimeMillis()
+        if (!isCloudSignedIn) {
+            val entity = HouseholdEntity(
+                id = hhId,
+                ownerId = LOCAL_USER_ID,
+                name = cleanName,
+                inviteCode = "LOCAL",
+                memberUidsCsv = LOCAL_USER_ID,
+                currency = safeCurrency,
+                createdEpochMs = now,
+                updatedEpochMs = now,
+            )
+            dao.upsertHousehold(entity)
+            dao.upsertMembers(
+                listOf(
+                    HouseholdMemberEntity(
+                        id = "${hhId}_$LOCAL_USER_ID",
+                        householdId = hhId,
+                        userId = LOCAL_USER_ID,
+                        displayName = currentDisplayName(),
+                        role = HouseholdRole.OWNER.name,
+                        joinedEpochMs = now,
+                    )
+                )
+            )
+            return Result.success(entity.toDomain())
+        }
         return try {
             val uid = requireUserId()
-            val hh = createHouseholdInternal(hhId, cleanName, currency.ifBlank { "SAR" }, uid, currentDisplayName(), System.currentTimeMillis())
+            val hh = createHouseholdInternal(hhId, cleanName, safeCurrency, uid, currentDisplayName(), now)
             updateActiveHouseholdOnProfile(uid, hh.id)
             Result.success(hh)
         } catch (e: CancellationException) {
@@ -296,20 +380,8 @@ class HouseholdRepository(
     suspend fun renameHousehold(household: Household, newName: String): Result<Unit> {
         val clean = newName.trim().take(120)
         if (clean.isBlank()) return Result.failure(IllegalArgumentException("Name is required."))
-        val path = "households/${household.id}"
-        return try {
-            val uid = requireUserId()
-            check(household.ownerId == uid) { "Only household owner can rename." }
-            db.collection("households").document(household.id).update(
-                mapOf("name" to clean, "updatedAt" to FieldValue.serverTimestamp())
-            ).await()
-            if (household.inviteCode.isNotBlank()) {
-                try {
-                    db.collection("invite_codes").document(household.inviteCode).update(
-                        mapOf("householdName" to clean, "updatedAt" to FieldValue.serverTimestamp())
-                    ).await()
-                } catch (_: Exception) { /* invite doc optional if old */ }
-            }
+        val now = System.currentTimeMillis()
+        if (!isCloudSignedIn) {
             dao.upsertHousehold(
                 HouseholdEntity(
                     id = household.id,
@@ -319,9 +391,38 @@ class HouseholdRepository(
                     memberUidsCsv = household.memberUids.joinToString(","),
                     currency = household.currency,
                     createdEpochMs = household.createdEpochMs,
-                    updatedEpochMs = System.currentTimeMillis(),
+                    updatedEpochMs = now,
                 )
             )
+            return Result.success(Unit)
+        }
+        val path = "households/${household.id}"
+        return try {
+            val cloudDb = requireCloudDb()
+            val uid = requireUserId()
+            check(household.ownerId == uid) { "Only household owner can rename." }
+            dao.upsertHousehold(
+                HouseholdEntity(
+                    id = household.id,
+                    ownerId = household.ownerId,
+                    name = clean,
+                    inviteCode = household.inviteCode,
+                    memberUidsCsv = household.memberUids.joinToString(","),
+                    currency = household.currency,
+                    createdEpochMs = household.createdEpochMs,
+                    updatedEpochMs = now,
+                )
+            )
+            runCatching {
+                cloudDb.collection("households").document(household.id).update(
+                    mapOf("name" to clean, "updatedAt" to FieldValue.serverTimestamp())
+                ).await()
+                if (household.inviteCode.isNotBlank() && household.inviteCode != "LOCAL") {
+                    cloudDb.collection("invite_codes").document(household.inviteCode).update(
+                        mapOf("householdName" to clean, "updatedAt" to FieldValue.serverTimestamp())
+                    ).await()
+                }
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -337,8 +438,9 @@ class HouseholdRepository(
             return Result.failure(IllegalArgumentException("Invalid invite code."))
         }
         return try {
+            val cloudDb = requireCloudDb()
             val uid = requireUserId()
-            val inviteSnap = db.collection("invite_codes").document(code).get().await()
+            val inviteSnap = cloudDb.collection("invite_codes").document(code).get().await()
             if (!inviteSnap.exists()) {
                 return Result.failure(IllegalStateException("Invite code not found or inactive."))
             }
@@ -347,7 +449,7 @@ class HouseholdRepository(
             val active = inviteSnap.getBoolean("active") ?: false
             if (!active) return Result.failure(IllegalStateException("This invite code is disabled."))
 
-            val hhRef = db.collection("households").document(householdId)
+            val hhRef = cloudDb.collection("households").document(householdId)
             // Append current user via arrayUnion (enforced by Firestore Join Action rule)
             hhRef.update(
                 mapOf(
@@ -388,9 +490,10 @@ class HouseholdRepository(
      */
     suspend fun syncMemberAccessAcrossHousehold(household: Household): Result<Int> {
         return try {
+            val cloudDb = requireCloudDb()
             val uid = requireUserId()
             check(household.ownerId == uid) { "Only the owner can propagate member access." }
-            val hhRef = db.collection("households").document(household.id)
+            val hhRef = cloudDb.collection("households").document(household.id)
             val subCollections = listOf("members", "products", "packages", "batches", "transactions", "shopping", "meta", "messages")
             var updatedCount = 0
             for (sub in subCollections) {
@@ -400,7 +503,7 @@ class HouseholdRepository(
                     .await()
                 val chunks = snap.documents.chunked(400)
                 for (chunk in chunks) {
-                    val batch = db.batch()
+                    val batch = cloudDb.batch()
                     chunk.forEach { doc ->
                         batch.update(
                             doc.reference,
@@ -426,9 +529,10 @@ class HouseholdRepository(
     suspend fun updateMemberRole(household: Household, memberUserId: String, newRole: HouseholdRole): Result<Unit> {
         val path = "households/${household.id}/members/$memberUserId"
         return try {
+            val cloudDb = requireCloudDb()
             val uid = requireUserId()
             check(household.ownerId == uid) { "Only owner can update member roles." }
-            db.collection("households").document(household.id)
+            cloudDb.collection("households").document(household.id)
                 .collection("members").document(memberUserId)
                 .update(
                     mapOf(
@@ -452,10 +556,11 @@ class HouseholdRepository(
         safetyDays: Int,
         activeHouseholdId: String,
     ): Result<Unit> {
-        val uid = auth.currentUser?.uid ?: return Result.success(Unit)
+        val cloudDb = db ?: return Result.success(Unit)
+        val uid = auth?.currentUser?.uid ?: return Result.success(Unit)
         val path = "users/$uid"
         return try {
-            db.collection("users").document(uid).update(
+            cloudDb.collection("users").document(uid).update(
                 mapOf(
                     "language" to if (language == "en") "en" else "ar",
                     "themeMode" to themeMode,
@@ -475,8 +580,9 @@ class HouseholdRepository(
     }
 
     private suspend fun updateActiveHouseholdOnProfile(uid: String, householdId: String) {
+        val cloudDb = db ?: return
         try {
-            db.collection("users").document(uid).update(
+            cloudDb.collection("users").document(uid).update(
                 mapOf(
                     "activeHouseholdId" to householdId,
                     "updatedAt" to FieldValue.serverTimestamp(),
@@ -490,33 +596,30 @@ class HouseholdRepository(
     }
 
     suspend fun deleteHousehold(household: Household): Result<Unit> {
+        if (!isCloudSignedIn) {
+            clearLocalHousehold(household.id)
+            return Result.success(Unit)
+        }
         val path = "households/${household.id}"
         return try {
+            val cloudDb = requireCloudDb()
             val uid = requireUserId()
             check(household.ownerId == uid) { "Only household owner can delete the household." }
-            val hhRef = db.collection("households").document(household.id)
+            val hhRef = cloudDb.collection("households").document(household.id)
             val subs = listOf("products", "packages", "batches", "transactions", "shopping", "meta", "messages", "members")
             for (sub in subs) {
                 val docs = hhRef.collection(sub).whereArrayContains("memberUids", uid).get().await().documents
                 docs.chunked(400).forEach { chunk ->
-                    val b = db.batch()
+                    val b = cloudDb.batch()
                     chunk.forEach { b.delete(it.reference) }
                     b.commit().await()
                 }
             }
-            if (household.inviteCode.isNotBlank()) {
-                try { db.collection("invite_codes").document(household.inviteCode).delete().await() } catch (_: Exception) {}
+            if (household.inviteCode.isNotBlank() && household.inviteCode != "LOCAL") {
+                try { cloudDb.collection("invite_codes").document(household.inviteCode).delete().await() } catch (_: Exception) {}
             }
             hhRef.delete().await()
-            dao.clearProducts(household.id)
-            dao.clearPackages(household.id)
-            dao.clearBatches(household.id)
-            dao.clearTransactions(household.id)
-            dao.clearShoppingItems(household.id)
-            dao.clearMeta(household.id)
-            dao.clearMessages(household.id)
-            dao.clearMembers(household.id)
-            dao.deleteHousehold(household.id)
+            clearLocalHousehold(household.id)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -526,20 +629,37 @@ class HouseholdRepository(
         }
     }
 
+    private suspend fun clearLocalHousehold(householdId: String) {
+        dao.clearProducts(householdId)
+        dao.clearPackages(householdId)
+        dao.clearBatches(householdId)
+        dao.clearTransactions(householdId)
+        dao.clearShoppingItems(householdId)
+        dao.clearMeta(householdId)
+        dao.clearMessages(householdId)
+        dao.clearMembers(householdId)
+        dao.deleteHousehold(householdId)
+    }
+
     suspend fun deleteUserProfileAndData(ownedHouseholds: List<Household>): Result<Unit> {
+        if (!isCloudSignedIn) {
+            localDb.clearAllUserData()
+            return Result.success(Unit)
+        }
         return try {
+            val cloudDb = requireCloudDb()
             val uid = requireUserId()
             ownedHouseholds.filter { it.ownerId == uid }.forEach { hh ->
                 deleteHousehold(hh)
             }
-            db.collection("users").document(uid).delete().await()
+            cloudDb.collection("users").document(uid).delete().await()
             localDb.clearAllUserData()
-            auth.currentUser?.delete()?.await()
+            auth?.currentUser?.delete()?.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, "users/${auth.currentUser?.uid}")
+            handleFirestoreError(e, OperationType.DELETE, "users/${auth?.currentUser?.uid}")
             Result.failure(e)
         }
     }

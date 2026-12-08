@@ -23,14 +23,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,18 +53,19 @@ import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import com.example.BuildConfig
 import com.example.R
-import com.example.data.firebase.attemptAutoSignIn
 import com.example.data.firebase.getAppSigningSha1
 import com.example.data.firebase.onGoogleSignInClicked
 import com.example.ui.components.BaytiBrandEmblem
 import com.example.ui.components.EmeraldGradientButton
 import com.example.ui.theme.LocalBaytiColors
+import com.example.util.NetworkUtils
 
 @Composable
 fun AuthScreen(
     isArabic: Boolean,
     isFirebaseConfigured: Boolean = true,
     onToggleLanguage: (String) -> Unit,
+    onStartOffline: () -> Unit,
     onSignedIn: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -71,31 +73,19 @@ fun AuthScreen(
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val ext = LocalBaytiColors.current
 
-    var checkingAuto by remember(isFirebaseConfigured) { mutableStateOf(isFirebaseConfigured) }
     var signingIn by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(isFirebaseConfigured) {
-        if (!isFirebaseConfigured) {
-            checkingAuto = false
-            return@LaunchedEffect
-        }
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = {
-                checkingAuto = false
-                onSignedIn()
-            },
-            onUnauthenticated = {
-                checkingAuto = false
-            },
-            scope = scope,
-        )
-    }
-
     fun triggerGoogleSignIn() {
-        if (signingIn || checkingAuto) return
+        if (signingIn) return
+        if (!NetworkUtils.isOnline(context)) {
+            errorMsg = if (isArabic) {
+                "أنت غير متصل بالإنترنت — اضغط «ابدأ الآن» للاستخدام فوراً بدون إنترنت، ويمكنك ربط حساب Google لاحقاً من الإعدادات."
+            } else {
+                "You're offline — tap Get Started to use the app right away without internet. You can connect Google later in Settings."
+            }
+            return
+        }
         errorMsg = null
         signingIn = true
         onGoogleSignInClicked(
@@ -240,7 +230,34 @@ fun AuthScreen(
                 textAlign = TextAlign.Center,
             )
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
+
+            // Crisp emerald-mint offline-first reassurance badge
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.OfflinePin,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = if (isArabic) "يعمل بدون إنترنت • محفوظ على جهازك" else "Works offline • Saved on your device",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(4.dp))
 
             // Full-width charming sunny 3D house & lush green garden illustration
             Box(
@@ -288,116 +305,126 @@ fun AuthScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (!isFirebaseConfigured) {
+                if (errorMsg != null) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
                         color = ext.statusWarnBg,
-                        border = BorderStroke(1.dp, ext.statusWarn.copy(alpha = 0.35f)),
+                        border = BorderStroke(1.dp, ext.statusWarn.copy(alpha = 0.30f)),
                     ) {
                         Text(
-                            text = if (isArabic) {
-                                "هذه النسخة بُنيت بدون ملف Firebase (google-services.json). حمّل APK من Google AI Studio (Settings ← Generate APK) أو أضف السر GOOGLE_SERVICES_JSON_BASE64 في GitHub Secrets."
-                            } else {
-                                "This APK was built without Firebase config (google-services.json). Generate the APK from AI Studio or add GOOGLE_SERVICES_JSON_BASE64 in GitHub Secrets."
-                            },
+                            text = errorMsg.orEmpty(),
                             color = ext.statusWarn,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(10.dp),
                             textAlign = TextAlign.Center,
                         )
                     }
-                } else if (errorMsg != null) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        color = ext.statusDangerBg,
-                        border = BorderStroke(1.dp, ext.statusDanger.copy(alpha = 0.25f)),
-                    ) {
-                        Text(
-                            text = errorMsg.orEmpty(),
-                            color = ext.statusDanger,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(10.dp),
-                            textAlign = TextAlign.Center,
-                        )
-                    }
                 }
 
-                // Iconic glossy green pill button matching Phone #1: "ابدأ الآن / Get Started"
+                // Primary instant offline entry button matching Phone #1: "ابدأ الآن"
                 EmeraldGradientButton(
-                    onClick = ::triggerGoogleSignIn,
-                    enabled = !signingIn && !checkingAuto,
-                    height = 62.dp,
-                    cornerRadius = 31.dp,
+                    onClick = onStartOffline,
+                    enabled = !signingIn,
+                    height = 64.dp,
+                    cornerRadius = 32.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("google_sign_in_button"),
+                        .testTag("start_offline_button"),
                 ) {
-                    if (signingIn || checkingAuto) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            color = Color.White,
-                            strokeWidth = 2.5.dp,
-                        )
-                        Spacer(Modifier.width(12.dp))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = if (isArabic) "جارٍ التحقق بحساب Google..." else "Signing in with Google...",
+                            text = if (isArabic) "ابدأ الآن" else "Get Started",
                             color = Color.White,
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 19.sp,
+                            ),
                         )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(Color.White),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "G",
-                                color = Color(0xFF0A663B),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = if (isArabic) "ابدأ الآن" else "Get Started",
-                                color = Color.White,
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 18.sp,
-                                ),
-                            )
-                            Text(
-                                text = if (isArabic) "Get Started" else "Continue with Google",
-                                color = Color.White.copy(alpha = 0.88f),
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        }
+                        Text(
+                            text = if (isArabic) "بدون إنترنت • سريع ومجاني" else "Offline · Instant · Free",
+                            color = Color.White.copy(alpha = 0.90f),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                 }
 
-                // Secondary link matching Phone #1: "أو تسجيل الدخول / Login"
-                Column(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(enabled = !signingIn && !checkingAuto, onClick = ::triggerGoogleSignIn)
-                        .padding(horizontal = 24.dp, vertical = 10.dp)
-                        .testTag("auth_secondary_login_link"),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = if (isArabic) "أو تسجيل الدخول" else "Or sign in with Google",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Text(
-                        text = if (isArabic) "Login" else "Google Account Sync",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                // Optional secondary Google Sign-In for cloud sync & family sharing
+                if (isFirebaseConfigured) {
+                    Surface(
+                        onClick = ::triggerGoogleSignIn,
+                        enabled = !signingIn,
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, ext.cardBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("google_sign_in_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            if (signingIn) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    strokeWidth = 2.dp,
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = if (isArabic) "جارٍ الاتصال بحساب Google..." else "Connecting to Google...",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "G",
+                                        color = MaterialTheme.colorScheme.primary,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                    )
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = if (isArabic) "تسجيل الدخول بحساب Google" else "Sign in with Google",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = if (isArabic) "مزامنة سحابية اختيارية ومشاركة العائلة" else "Optional cloud sync & family sharing",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 Spacer(Modifier.height(10.dp))

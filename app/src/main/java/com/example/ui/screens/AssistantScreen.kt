@@ -62,6 +62,7 @@ import com.example.ui.theme.LocalBaytiColors
 import com.example.ui.viewmodel.AiTaskState
 import com.example.ui.viewmodel.BaytiUiState
 import com.example.ui.viewmodel.BaytiViewModel
+import com.example.util.NetworkUtils
 import com.example.util.SpeechCaptureController
 
 @Composable
@@ -74,6 +75,7 @@ fun AssistantScreen(
     val ext = LocalBaytiColors.current
     val context = LocalContext.current
     val listState = rememberLazyListState()
+    val isOnline = remember(state.messages.size, state.summaries.size) { NetworkUtils.isOnline(context) }
 
     var input by remember { mutableStateOf("") }
     var isListening by remember { mutableStateOf(false) }
@@ -154,10 +156,15 @@ fun AssistantScreen(
                         color = Color.White,
                     )
                     Text(
-                        text = if (isAr) "يجيب حصرياً من بيانات مخزونك الحقيقية (${state.summaries.size} صنف)"
-                        else "Grounded in your live inventory (${state.summaries.size} items)",
+                        text = if (!isOnline) {
+                            if (isAr) "وضع بدون إنترنت • إجابات فورية من مخزونك المحلي (${state.summaries.size} صنف)"
+                            else "Offline mode · Instant answers from local stock (${state.summaries.size} items)"
+                        } else {
+                            if (isAr) "يجيب من بيانات مخزونك الحقيقية (${state.summaries.size} صنف)"
+                            else "Grounded in your live inventory (${state.summaries.size} items)"
+                        },
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.85f),
+                        color = Color.White.copy(alpha = 0.88f),
                     )
                 }
             }
@@ -175,8 +182,8 @@ fun AssistantScreen(
                     EmptyStatePanel(
                         icon = Icons.Rounded.SmartToy,
                         title = if (isAr) "اسألني أي شيء عن بيتك" else "Ask Me About Your Home Stock",
-                        body = if (isAr) "مثال: كم بقي في بيتي؟ كم سيكفيني الزيت؟ ماذا أحتاج للشراء هذا الأسبوع؟"
-                        else "Example: How long will cooking oil last? What needs restocking?",
+                        body = if (isAr) "يعمل حتى بدون إنترنت! اضغط أي سؤال جاهز بالأسفل أو اكتب مثلاً: كم بقي في بيتي؟ كم سيكفيني الأرز؟ ماذا أحتاج للشراء؟"
+                        else "Works even offline! Tap any quick question below or ask: How long will rice last? What needs restocking?",
                     )
                 }
             }
