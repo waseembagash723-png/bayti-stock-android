@@ -43,17 +43,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ads.StartIoAdManager
 import com.example.ui.navigation.BaytiApp
 import com.example.ui.theme.BaytiStockTheme
 import com.example.ui.theme.LocalBaytiColors
-import com.startapp.sdk.ads.splash.SplashConfig
-import com.startapp.sdk.adsbase.AutoInterstitialPreferences
-import com.startapp.sdk.adsbase.StartAppAd
-import com.startapp.sdk.adsbase.StartAppSDK
 
 private const val CRASH_PREFS = "bayti_debug_crash_prefs"
 private const val KEY_LAST_CRASH = "last_crash_trace"
-private const val STARTIO_APP_ID = "211620115"
 
 class MainActivity : ComponentActivity() {
 
@@ -76,26 +72,7 @@ class MainActivity : ComponentActivity() {
             Log.w("MainActivity", "enableEdgeToEdge fallback: ${err.message}")
         }
 
-        runCatching {
-            StartAppSDK.setTestAdsEnabled(false)
-            StartAppSDK.init(this, STARTIO_APP_ID, true)
-            StartAppAd.enableAutoInterstitial()
-            StartAppAd.setAutoInterstitialPreferences(
-                AutoInterstitialPreferences()
-                    .setSecondsBetweenAds(60)
-                    .setActivitiesBetweenAds(3),
-            )
-            StartAppAd.showSplash(
-                this,
-                savedInstanceState,
-                SplashConfig()
-                    .setAppName(getString(R.string.app_name))
-                    .setLogo(R.drawable.img_brand_mark)
-                    .setOrientation(SplashConfig.Orientation.PORTRAIT),
-            )
-        }.onFailure { err ->
-            Log.w("MainActivity", "StartAppSDK init skipped: ${err.message}")
-        }
+        StartIoAdManager.initializeLive(this, savedInstanceState)
 
         val previousCrash = if (BuildConfig.DEBUG) consumeSavedCrash(applicationContext) else null
 

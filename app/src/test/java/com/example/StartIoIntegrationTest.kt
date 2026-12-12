@@ -1,11 +1,13 @@
 package com.example
 
+import com.example.ads.StartIoAdManager
 import com.startapp.sdk.ads.banner.Banner
 import com.startapp.sdk.ads.banner.BannerListener
 import com.startapp.sdk.ads.splash.SplashConfig
 import com.startapp.sdk.adsbase.AutoInterstitialPreferences
 import com.startapp.sdk.adsbase.StartAppAd
 import com.startapp.sdk.adsbase.StartAppSDK
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -53,16 +55,16 @@ class StartIoIntegrationTest {
                 foundStartIoAppId = attrs.getNamedItem("android:value")?.nodeValue
             }
         }
-        assertTrue(
-            "Expected com.startapp.sdk.APPLICATION_ID=211620115 in manifest, found=$foundStartIoAppId",
-            foundStartIoAppId == "211620115",
-        )
+        assertEquals("211620115", foundStartIoAppId)
     }
 
     @Test
     fun `startio live sdk splash auto interstitial and banner apis are bundled`() {
-        val initMethod = StartAppSDK::class.java.methods.firstOrNull {
-            it.name == "init" && it.parameterTypes.size == 3
+        val initParamsMethod = StartAppSDK::class.java.methods.firstOrNull {
+            it.name == "initParams" && it.parameterTypes.size == 2
+        }
+        val consentMethod = StartAppSDK::class.java.methods.firstOrNull {
+            it.name == "setUserConsent" && it.parameterTypes.size == 4
         }
         val showSplashMethod = StartAppAd::class.java.methods.firstOrNull {
             it.name == "showSplash" && it.parameterTypes.size == 3
@@ -78,29 +80,42 @@ class StartIoIntegrationTest {
         val bannerCtor = Banner::class.java.constructors.firstOrNull { ctor ->
             ctor.parameterTypes.any { it == BannerListener::class.java }
         }
-        val splashConfig = SplashConfig()
+        val loadAdMethod = Banner::class.java.methods.firstOrNull {
+            it.name == "loadAd" && it.parameterTypes.isEmpty()
+        }
+        val showBannerMethod = Banner::class.java.methods.firstOrNull {
+            it.name == "showBanner" && it.parameterTypes.isEmpty()
+        }
 
-        assertNotNull("StartAppSDK.init(Context, String, Boolean) not found", initMethod)
+        assertNotNull("StartAppSDK.initParams(Context, String) not found", initParamsMethod)
+        assertNotNull("StartAppSDK.setUserConsent not found", consentMethod)
         assertNotNull("StartAppAd.showSplash(Activity, Bundle, SplashConfig) not found", showSplashMethod)
         assertNotNull("StartAppAd.enableAutoInterstitial() not found", enableAutoMethod)
         assertNotNull("StartAppAd.setAutoInterstitialPreferences not found", prefsMethod)
         assertNotNull("Banner(Context, BannerListener) constructor not found", bannerCtor)
-        assertNotNull("SplashConfig instantiation failed", splashConfig)
+        assertNotNull("Banner.loadAd() not found", loadAdMethod)
+        assertNotNull("Banner.showBanner() not found", showBannerMethod)
+        assertEquals(SplashConfig.Theme.OCEAN.name, "OCEAN")
     }
 
     @Test
-    fun `main activity disables test ads and uses live app id 211620115`() {
-        val mainActivityCandidates = listOf(
-            File("src/main/java/com/example/MainActivity.kt"),
-            File("app/src/main/java/com/example/MainActivity.kt"),
+    fun `startio ad manager disables test ads and configures live app id 211620115`() {
+        assertEquals("211620115", StartIoAdManager.APP_ID)
+
+        val candidates = listOf(
+            File("src/main/java/com/example/ads/StartIoAdManager.kt"),
+            File("app/src/main/java/com/example/ads/StartIoAdManager.kt"),
         )
-        val source = mainActivityCandidates.firstOrNull { it.exists() }?.readText()
-        assertNotNull("Expected MainActivity.kt to exist", source)
-        val text = source!!
+        val managerSource = candidates.firstOrNull { it.exists() }?.readText()
+        assertNotNull("Expected StartIoAdManager.kt to exist", managerSource)
+        val text = managerSource!!
 
         assertFalse("Test ads must NOT be enabled", text.contains("setTestAdsEnabled(true)"))
-        assertFalse("BuildConfig.DEBUG test ads must be removed", text.contains("setTestAdsEnabled(BuildConfig.DEBUG)"))
+        assertFalse("BuildConfig.DEBUG test ads must not exist", text.contains("setTestAdsEnabled(BuildConfig.DEBUG)"))
+        assertTrue("Expected setTestAdsEnabled(false)", text.contains("setTestAdsEnabled(false)"))
         assertTrue("Expected live App ID 211620115", text.contains("211620115"))
+        assertTrue("Expected initParams live init", text.contains("StartAppSDK.initParams("))
+        assertTrue("Expected setUserConsent", text.contains("StartAppSDK.setUserConsent("))
         assertTrue("Expected enableAutoInterstitial", text.contains("StartAppAd.enableAutoInterstitial()"))
         assertTrue("Expected setSecondsBetweenAds(60)", text.contains("setSecondsBetweenAds(60)"))
         assertTrue("Expected setActivitiesBetweenAds(3)", text.contains("setActivitiesBetweenAds(3)"))
