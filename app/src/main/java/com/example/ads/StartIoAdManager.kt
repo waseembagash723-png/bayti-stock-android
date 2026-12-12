@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 object StartIoAdManager {
     private const val TAG = "StartIoAds"
-    const val APP_ID = "211620115"
+    const val APP_ID = "211467300"
 
     private val _isInitialized = MutableStateFlow(false)
     val isInitialized: StateFlow<Boolean> = _isInitialized.asStateFlow()

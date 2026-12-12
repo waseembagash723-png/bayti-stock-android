@@ -18,7 +18,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 class StartIoIntegrationTest {
 
     @Test
-    fun `merged manifest contains internet permissions and startio app id 211620115`() {
+    fun `merged manifest contains internet permissions and startio app id 211467300`() {
         val candidates = listOf(
             File("build/intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml"),
             File("app/build/intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml"),
@@ -55,7 +55,7 @@ class StartIoIntegrationTest {
                 foundStartIoAppId = attrs.getNamedItem("android:value")?.nodeValue
             }
         }
-        assertEquals("211620115", foundStartIoAppId)
+        assertEquals("211467300", foundStartIoAppId)
     }
 
     @Test
@@ -99,8 +99,8 @@ class StartIoIntegrationTest {
     }
 
     @Test
-    fun `startio ad manager disables test ads and configures live app id 211620115`() {
-        assertEquals("211620115", StartIoAdManager.APP_ID)
+    fun `startio ad manager disables test ads and configures live app id 211467300`() {
+        assertEquals("211467300", StartIoAdManager.APP_ID)
 
         val candidates = listOf(
             File("src/main/java/com/example/ads/StartIoAdManager.kt"),
@@ -113,7 +113,7 @@ class StartIoIntegrationTest {
         assertFalse("Test ads must NOT be enabled", text.contains("setTestAdsEnabled(true)"))
         assertFalse("BuildConfig.DEBUG test ads must not exist", text.contains("setTestAdsEnabled(BuildConfig.DEBUG)"))
         assertTrue("Expected setTestAdsEnabled(false)", text.contains("setTestAdsEnabled(false)"))
-        assertTrue("Expected live App ID 211620115", text.contains("211620115"))
+        assertTrue("Expected live App ID 211467300", text.contains("211467300"))
         assertTrue("Expected initParams live init", text.contains("StartAppSDK.initParams("))
         assertTrue("Expected setUserConsent", text.contains("StartAppSDK.setUserConsent("))
         assertTrue("Expected enableAutoInterstitial", text.contains("StartAppAd.enableAutoInterstitial()"))
