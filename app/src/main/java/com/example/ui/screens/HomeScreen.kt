@@ -29,7 +29,6 @@ import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -39,7 +38,6 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.SmartToy
-import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -75,7 +73,6 @@ import com.example.R
 import com.example.domain.engine.MeasurementEngine
 import com.example.domain.model.CategoryDef
 import com.example.domain.model.ShoppingStatus
-import com.example.domain.model.SyncStatus
 import com.example.ui.components.BaytiCard
 import com.example.ui.components.CategoryArtwork
 import com.example.ui.components.DepletionPill
@@ -201,22 +198,9 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
-                                val (statusIcon, statusText) = when {
-                                    state.isLocalOfflineMode -> Icons.Rounded.OfflinePin to (
-                                        if (isAr) "محفوظ على جهازك • بدون إنترنت" else "Saved on device · Offline"
-                                    )
-                                    state.syncStatus == SyncStatus.SYNCED -> Icons.Rounded.CloudDone to (
-                                        if (isAr) "متزامن مع حسابك" else "Synced with your account"
-                                    )
-                                    state.syncStatus == SyncStatus.SYNCING -> Icons.Rounded.Sync to (
-                                        if (isAr) "جارٍ المزامنة..." else "Syncing..."
-                                    )
-                                    else -> Icons.Rounded.OfflinePin to (
-                                        if (isAr) "وضع بدون إنترنت • يُحفظ محلياً" else "Offline mode · Saved locally"
-                                    )
-                                }
+                                val statusText = if (isAr) "محفوظ على جهازك • بدون إنترنت" else "Saved on device · Offline"
                                 Icon(
-                                    statusIcon,
+                                    Icons.Rounded.OfflinePin,
                                     contentDescription = statusText,
                                     tint = ext.goldBright,
                                     modifier = Modifier.size(14.dp),

@@ -43,7 +43,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.firebase.configureAppCheck
 import com.example.ui.navigation.BaytiApp
 import com.example.ui.theme.BaytiStockTheme
 import com.example.ui.theme.LocalBaytiColors
@@ -59,9 +58,6 @@ class MainActivity : ComponentActivity() {
         if (BuildConfig.DEBUG) {
             installDebugCrashRecorder(applicationContext)
         }
-
-        // Mandatory: configure Firebase App Check synchronously before any UI, ViewModel, or Firebase call.
-        configureAppCheck(this, intent)
 
         runCatching {
             enableEdgeToEdge(

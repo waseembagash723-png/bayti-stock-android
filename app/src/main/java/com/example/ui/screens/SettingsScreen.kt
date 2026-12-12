@@ -1,9 +1,6 @@
 package com.example.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -26,25 +23,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Group
-import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.OfflinePin
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PrivacyTip
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -61,7 +48,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,52 +59,36 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
-import com.example.data.firebase.onGoogleSignInClicked
-import com.example.data.firebase.signOutSafely
 import com.example.domain.engine.MeasurementEngine
 import com.example.domain.model.CatalogDefaults
-import com.example.domain.model.HouseholdRole
 import com.example.ui.components.BaytiCard
-import com.example.ui.components.EmeraldGradientButton
 import com.example.ui.components.SectionHeader
-import com.example.ui.components.StatusPill
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.LocalBaytiColors
 import com.example.ui.viewmodel.BaytiUiState
 import com.example.ui.viewmodel.BaytiViewModel
 import com.example.util.DateFormats
-import com.example.util.NetworkUtils
 import com.example.util.ReportExporter
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
     state: BaytiUiState,
     viewModel: BaytiViewModel,
-    isFirebaseConfigured: Boolean = true,
     onBack: () -> Unit,
 ) {
     val isAr = state.isArabic
     val ext = LocalBaytiColors.current
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
-    val user = if (state.isLocalOfflineMode) null else runCatching { Firebase.auth.currentUser }.getOrNull()
     val activeHh = state.activeHousehold
-    val myMember = state.members.firstOrNull { it.userId == state.currentUserId }
     val isOwner = activeHh?.ownerId == state.currentUserId
 
-    var linkingGoogle by remember { mutableStateOf(false) }
     var showCreateHh by remember { mutableStateOf(false) }
     var showRenameHh by remember { mutableStateOf(false) }
-    var showJoinHh by remember { mutableStateOf(false) }
     var showPrivacy by remember { mutableStateOf(false) }
     var customMetaType by remember { mutableStateOf<String?>(null) }
     var confirmDeleteHh by remember { mutableStateOf(false) }
-    var confirmDeleteAccount by remember { mutableStateOf(false) }
+    var confirmEraseLocal by remember { mutableStateOf(false) }
     var deleteConfirmInput by remember { mutableStateOf("") }
 
     Column(
@@ -139,7 +109,7 @@ fun SettingsScreen(
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
                 }
                 Text(
-                    text = if (isAr) "الإعدادات والأسرة" else "Settings & Family",
+                    text = if (isAr) "الإعدادات والمنازل" else "Settings & Households",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = Color.White,
                 )
@@ -151,160 +121,43 @@ fun SettingsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Profile / Storage Mode Card
+            // Local Offline Storage Mode Card (no sign-in, no internet required)
             item {
-                if (state.isLocalOfflineMode) {
-                    BaytiCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                BaytiCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(50.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.OfflinePin,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(28.dp),
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (isAr) "الوضع المحلي (بدون إنترنت)" else "Local Offline Mode",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    )
-                                    Text(
-                                        text = if (isAr) "بياناتك محفوظة على هذا الجهاز فقط وتعمل في أي وقت بدون إنترنت."
-                                        else "Your data is saved only on this device and works anytime offline.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                                    )
-                                }
-                            }
-                            if (isFirebaseConfigured) {
-                                EmeraldGradientButton(
-                                    onClick = {
-                                        if (linkingGoogle) return@EmeraldGradientButton
-                                        if (!NetworkUtils.isOnline(context)) {
-                                            viewModel.showMessage(
-                                                if (isAr) "اتصل بالإنترنت أولاً لربط حساب Google. جميع بياناتك محفوظة محلياً بأمان."
-                                                else "Connect to the internet first to link Google. Your data stays safe locally."
-                                            )
-                                            return@EmeraldGradientButton
-                                        }
-                                        linkingGoogle = true
-                                        onGoogleSignInClicked(
-                                            context = context,
-                                            credentialManager = credentialManager,
-                                            onAuthSuccess = {
-                                                linkingGoogle = false
-                                                viewModel.showMessage(if (isAr) "تم ربط حساب Google بنجاح" else "Google account connected")
-                                            },
-                                            onAuthError = { msg ->
-                                                linkingGoogle = false
-                                                viewModel.showMessage(msg)
-                                            },
-                                            scope = scope,
-                                            onAuthCancelled = {
-                                                linkingGoogle = false
-                                            },
-                                        )
-                                    },
-                                    enabled = !linkingGoogle,
-                                    height = 48.dp,
-                                    cornerRadius = 14.dp,
-                                    modifier = Modifier.fillMaxWidth().testTag("settings_connect_google_btn"),
-                                ) {
-                                    if (linkingGoogle) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(18.dp),
-                                            color = Color.White,
-                                            strokeWidth = 2.dp,
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            if (isAr) "جارٍ الربط بحساب Google..." else "Connecting Google...",
-                                            color = Color.White,
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        )
-                                    } else {
-                                        Box(
-                                            modifier = Modifier.size(22.dp).clip(CircleShape).background(Color.White),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Text(
-                                                "G",
-                                                color = Color(0xFF0A663B),
-                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                            )
-                                        }
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            if (isAr) "ربط حساب Google للمزامنة (اختياري)" else "Link Google for Cloud Sync (Optional)",
-                                            color = Color.White,
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        )
-                                    }
-                                }
-                            }
+                            Icon(
+                                Icons.Rounded.OfflinePin,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(28.dp),
+                            )
                         }
-                    }
-                } else {
-                    BaytiCard(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(Icons.Rounded.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = user?.displayName?.takeIf { it.isNotBlank() } ?: (if (isAr) "مستخدم Google" else "Google User"),
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = user?.email.orEmpty(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    signOutSafely(
-                                        credentialManager = credentialManager,
-                                        scope = scope,
-                                        beforeSignOut = { viewModel.prepareForSignOut() },
-                                    )
-                                },
-                                modifier = Modifier.testTag("settings_sign_out_btn"),
-                                shape = RoundedCornerShape(12.dp),
-                            ) {
-                                Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (isAr) "خروج" else "Sign Out")
-                            }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = if (isAr) "يعمل بدون إنترنت وبدون حساب" else "100% Offline · No Login Needed",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Text(
+                                text = if (isAr) "جميع منتجاتك وسجلاتك محفوظة بأمان على جهازك فقط وتعمل في أي وقت بدون إنترنت."
+                                else "All your products and logs are safely stored on this device and work anytime offline.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                            )
                         }
                     }
                 }
@@ -399,55 +252,37 @@ fun SettingsScreen(
                             )
                         }
 
-                        if (state.isLocalOfflineMode) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = ext.metricTileBg,
-                                border = BorderStroke(1.dp, ext.cardBorder),
-                                modifier = Modifier.fillMaxWidth(),
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = ext.metricTileBg,
+                            border = BorderStroke(1.dp, ext.cardBorder),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.OfflinePin,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Text(
-                                        text = if (isAr) "الحفظ التلقائي على الجهاز مفعّل (بدون إنترنت)" else "Auto-save on device enabled (offline)",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        } else {
-                            OutlinedButton(
-                                onClick = viewModel::triggerManualSync,
-                                modifier = Modifier.fillMaxWidth().testTag("settings_sync_now_btn"),
-                                shape = RoundedCornerShape(12.dp),
-                            ) {
-                                Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (isAr) "مزامنة الآن مع السحابة (${state.syncStatus.name})" else "Sync Now (${state.syncStatus.name})")
+                                Icon(
+                                    Icons.Rounded.OfflinePin,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = if (isAr) "الحفظ التلقائي على الجهاز مفعّل (بدون إنترنت)" else "Auto-save on device enabled (offline)",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // Shared Family Households
+            // Local Households
             item {
-                SectionHeader(
-                    title = if (state.isLocalOfflineMode) {
-                        if (isAr) "إدارة المنازل" else "Households"
-                    } else {
-                        if (isAr) "المنازل والمشاركة العائلية" else "Family & Shared Households"
-                    }
-                )
+                SectionHeader(title = if (isAr) "إدارة المنازل" else "Households")
                 Spacer(Modifier.height(6.dp))
                 BaytiCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -482,140 +317,35 @@ fun SettingsScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = if (state.isLocalOfflineMode) {
-                                                if (isAr) "اسم المنزل الحالي" else "Current Household"
-                                            } else {
-                                                if (isAr) "رمز دعوة العائلة السري" else "Family Invite Code"
-                                            },
+                                            text = if (isAr) "اسم المنزل الحالي" else "Current Household",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         )
                                         Text(
-                                            text = if (state.isLocalOfflineMode) activeHh.name else activeHh.inviteCode,
+                                            text = activeHh.name,
                                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                             color = MaterialTheme.colorScheme.primary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                    Row {
-                                        if (!state.isLocalOfflineMode) {
-                                            IconButton(
-                                                onClick = {
-                                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                                    cm.setPrimaryClip(ClipData.newPlainText("Bayti Invite Code", activeHh.inviteCode))
-                                                    viewModel.showMessage(if (isAr) "تم نسخ رمز الدعوة" else "Invite code copied")
-                                                }
-                                            ) {
-                                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy")
-                                            }
-                                            IconButton(
-                                                onClick = {
-                                                    val text = if (isAr) "انضم إلى منزلنا \"${activeHh.name}\" في تطبيق مخزون بيتي باستخدام الرمز: ${activeHh.inviteCode}"
-                                                    else "Join our household \"${activeHh.name}\" on Bayti Stock with invite code: ${activeHh.inviteCode}"
-                                                    val intent = Intent(Intent.ACTION_SEND).apply {
-                                                        type = "text/plain"
-                                                        putExtra(Intent.EXTRA_TEXT, text)
-                                                    }
-                                                    context.startActivity(Intent.createChooser(intent, "Invite"))
-                                                }
-                                            ) {
-                                                Icon(Icons.Rounded.Share, contentDescription = "Share")
-                                            }
-                                        }
-                                        if (isOwner) {
-                                            IconButton(onClick = { showRenameHh = true }) {
-                                                Icon(Icons.Rounded.Edit, contentDescription = if (isAr) "إعادة التسمية" else "Rename")
-                                            }
+                                    if (isOwner) {
+                                        IconButton(onClick = { showRenameHh = true }) {
+                                            Icon(Icons.Rounded.Edit, contentDescription = if (isAr) "إعادة التسمية" else "Rename")
                                         }
                                     }
                                 }
                             }
                         }
 
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { showCreateHh = true },
-                                modifier = Modifier.weight(1f).testTag("settings_create_hh_btn"),
-                                shape = RoundedCornerShape(12.dp),
-                            ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (isAr) "إضافة منزل جديد" else "Create Household", maxLines = 1)
-                            }
-                            if (!state.isLocalOfflineMode) {
-                                Button(
-                                    onClick = { showJoinHh = true },
-                                    modifier = Modifier.weight(1f).testTag("settings_join_hh_btn"),
-                                    shape = RoundedCornerShape(12.dp),
-                                ) {
-                                    Icon(Icons.Rounded.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(if (isAr) "انضمام برمز" else "Join Code", maxLines = 1)
-                                }
-                            }
-                        }
-
-                        if (state.isLocalOfflineMode) {
-                            Text(
-                                text = if (isAr) "المشاركة العائلية عبر رمز الدعوة متاحة اختيارياً بعد ربط حساب Google أعلاه."
-                                else "Family sharing via invite code is optionally available after linking a Google account above.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        } else {
-                            if (state.members.isNotEmpty()) {
-                                Text(
-                                    text = if (isAr) "أفراد المنزل (${state.members.size})" else "Household Members (${state.members.size})",
-                                    style = MaterialTheme.typography.labelLarge,
-                                )
-                                state.members.forEach { m ->
-                                    var menuOpen by remember(m.id) { mutableStateOf(false) }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Icon(Icons.Rounded.Group, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                            Text(m.displayName, style = MaterialTheme.typography.bodyMedium)
-                                        }
-                                        Box {
-                                            StatusPill(
-                                                text = m.role.displayName(isAr),
-                                                textColor = MaterialTheme.colorScheme.primary,
-                                                backgroundColor = MaterialTheme.colorScheme.primaryContainer,
-                                            )
-                                            if (isOwner && m.userId != state.currentUserId) {
-                                                TextButton(onClick = { menuOpen = true }) {
-                                                    Text(if (isAr) "تغيير" else "Role", style = MaterialTheme.typography.labelSmall)
-                                                }
-                                                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                                    listOf(HouseholdRole.ADMIN, HouseholdRole.MEMBER, HouseholdRole.GUEST).forEach { r ->
-                                                        DropdownMenuItem(
-                                                            text = { Text(r.displayName(isAr)) },
-                                                            onClick = {
-                                                                menuOpen = false
-                                                                viewModel.updateMemberRole(m.userId, r)
-                                                            },
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (isOwner || myMember?.role == HouseholdRole.ADMIN) {
-                                OutlinedButton(
-                                    onClick = viewModel::syncMemberAccess,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp),
-                                ) {
-                                    Text(if (isAr) "مزامنة صلاحيات الأعضاء على جميع السجلات" else "Sync Member Access to All Records")
-                                }
-                            }
+                        OutlinedButton(
+                            onClick = { showCreateHh = true },
+                            modifier = Modifier.fillMaxWidth().testTag("settings_create_hh_btn"),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (isAr) "إضافة منزل جديد" else "Create New Household", maxLines = 1)
                         }
                     }
                 }
@@ -717,13 +447,9 @@ fun SettingsScreen(
                                 Text(if (isAr) "حذف المنزل الحالي" else "Delete Current Household", color = ext.statusDanger)
                             }
                         }
-                        TextButton(onClick = { deleteConfirmInput = ""; confirmDeleteAccount = true }) {
+                        TextButton(onClick = { deleteConfirmInput = ""; confirmEraseLocal = true }) {
                             Text(
-                                text = if (state.isLocalOfflineMode) {
-                                    if (isAr) "مسح جميع البيانات المحلية" else "Erase All Local Data"
-                                } else {
-                                    if (isAr) "حذف الحساب وجميع البيانات نهائياً" else "Delete Account & All Data"
-                                },
+                                text = if (isAr) "مسح جميع البيانات المحلية" else "Erase All Local Data",
                                 color = ext.statusDanger,
                             )
                         }
@@ -735,7 +461,7 @@ fun SettingsScreen(
 
     if (showCreateHh) {
         SingleTextDialog(
-            title = if (isAr) "إنشاء منزل مشترك جديد" else "Create New Household",
+            title = if (isAr) "إنشاء منزل جديد" else "Create New Household",
             label = if (isAr) "اسم المنزل (مثال: بيت العائلة)" else "Household name",
             initial = "",
             isArabic = isAr,
@@ -751,16 +477,6 @@ fun SettingsScreen(
             isArabic = isAr,
             onDismiss = { showRenameHh = false },
             onConfirm = { showRenameHh = false; viewModel.renameActiveHousehold(it) },
-        )
-    }
-    if (showJoinHh) {
-        SingleTextDialog(
-            title = if (isAr) "الانضمام لمنزل برمز الدعوة" else "Join Household by Code",
-            label = if (isAr) "أدخل رمز الدعوة (مثال: A1B2C3D4)" else "Enter invite code",
-            initial = "",
-            isArabic = isAr,
-            onDismiss = { showJoinHh = false },
-            onConfirm = { showJoinHh = false; viewModel.joinHousehold(it) },
         )
     }
     customMetaType?.let { type ->
@@ -779,8 +495,8 @@ fun SettingsScreen(
             title = { Text(if (isAr) "الخصوصية وأمان البيانات" else "Privacy & Data Safety") },
             text = {
                 Text(
-                    if (isAr) "• يعمل التطبيق بدون إنترنت وتحفظ جميع بيانات مخزونك محلياً على جهازك فقط.\n• ربط حساب Google اختياري بالكامل للمزامنة السحابية ومشاركة العائلة، وتُحمى بياناتك بقواعد أمان صارمة.\n• تُستخدم الكاميرا والميكروفون فقط عند طلبك المباشر لتحليل المنتجات أو الإملاء الصوتي.\n• يمكنك تصدير نسخة احتياطية JSON/CSV أو مسح بياناتك في أي وقت."
-                    else "• The app works offline and stores all inventory data locally on your device.\n• Connecting a Google account is completely optional for cloud sync and family sharing, protected by strict security rules.\n• Camera and microphone permissions are only requested when you scan or speak.\n• You can export a JSON/CSV backup or erase your data at any time."
+                    if (isAr) "• يعمل التطبيق بالكامل بدون إنترنت وبدون الحاجة لتسجيل الدخول أو إنشاء حساب.\n• تُحفظ جميع منتجاتك وسجلاتك محلياً على جهازك فقط ولا يتم إرسالها لأي خادم.\n• تُستخدم الكاميرا والميكروفون فقط عند اختيارك لإرفاق صورة أو الإملاء الصوتي.\n• يمكنك تصدير نسخة احتياطية JSON/CSV أو مسح بياناتك المحلية في أي وقت."
+                    else "• This app works completely offline with no sign-in or account required.\n• All inventory records stay locally on your device only and are never sent to any server.\n• Camera and microphone permissions are only requested when you attach a photo or dictate.\n• You can export a JSON/CSV backup or erase local data at any time."
                 )
             },
             confirmButton = { TextButton(onClick = { showPrivacy = false }) { Text(if (isAr) "حسناً" else "OK") } },
@@ -805,29 +521,16 @@ fun SettingsScreen(
             dismissButton = { TextButton(onClick = { confirmDeleteHh = false }) { Text(if (isAr) "إلغاء" else "Cancel") } },
         )
     }
-    if (confirmDeleteAccount) {
+    if (confirmEraseLocal) {
         val keyword = "DELETE"
         AlertDialog(
-            onDismissRequest = { confirmDeleteAccount = false },
-            title = {
-                Text(
-                    if (state.isLocalOfflineMode) {
-                        if (isAr) "تأكيد مسح البيانات المحلية" else "Confirm Local Data Erase"
-                    } else {
-                        if (isAr) "تأكيد حذف الحساب" else "Confirm Account Deletion"
-                    }
-                )
-            },
+            onDismissRequest = { confirmEraseLocal = false },
+            title = { Text(if (isAr) "تأكيد مسح البيانات المحلية" else "Confirm Local Data Erase") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        if (state.isLocalOfflineMode) {
-                            if (isAr) "اكتب DELETE للتأكيد النهائي على مسح جميع المنتجات والسجلات المحفوظة على هذا الجهاز:"
-                            else "Type DELETE to permanently erase all inventory records stored on this device:"
-                        } else {
-                            if (isAr) "اكتب DELETE للتأكيد النهائي على حذف حسابك وبياناتك:"
-                            else "Type DELETE to permanently delete your account and data:"
-                        }
+                        if (isAr) "اكتب DELETE للتأكيد النهائي على مسح جميع المنتجات والسجلات المحفوظة على هذا الجهاز:"
+                        else "Type DELETE to permanently erase all inventory records stored on this device:"
                     )
                     OutlinedTextField(value = deleteConfirmInput, onValueChange = { deleteConfirmInput = it }, singleLine = true)
                 }
@@ -836,25 +539,15 @@ fun SettingsScreen(
                 Button(
                     enabled = deleteConfirmInput.trim().equals(keyword, ignoreCase = true),
                     onClick = {
-                        confirmDeleteAccount = false
+                        confirmEraseLocal = false
                         viewModel.deleteAccount {
-                            if (!state.isLocalOfflineMode) {
-                                signOutSafely(credentialManager, scope, beforeSignOut = { viewModel.prepareForSignOut() })
-                            }
+                            viewModel.showMessage(if (isAr) "تم مسح جميع البيانات المحلية بنجاح" else "All local data erased")
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                ) {
-                    Text(
-                        if (state.isLocalOfflineMode) {
-                            if (isAr) "مسح البيانات" else "Erase Data"
-                        } else {
-                            if (isAr) "حذف الحساب" else "Delete Account"
-                        }
-                    )
-                }
+                ) { Text(if (isAr) "مسح البيانات" else "Erase Data") }
             },
-            dismissButton = { TextButton(onClick = { confirmDeleteAccount = false }) { Text(if (isAr) "إلغاء" else "Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmEraseLocal = false }) { Text(if (isAr) "إلغاء" else "Cancel") } },
         )
     }
 }

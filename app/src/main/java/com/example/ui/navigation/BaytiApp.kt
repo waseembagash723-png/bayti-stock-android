@@ -93,9 +93,6 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.ai.BaytiAiService
-import com.example.data.firebase.authStateFlow
-import com.example.data.firebase.getFirebaseAuthOrNull
-import com.example.data.firebase.resolveDefaultWebClientId
 import com.example.data.local.BaytiDatabase
 import com.example.data.local.SettingsStore
 import com.example.data.local.UserPrefs
@@ -109,7 +106,6 @@ import com.example.ui.screens.AddHubScreen
 import com.example.ui.screens.AddStartMode
 import com.example.ui.screens.AlertsScreen
 import com.example.ui.screens.AssistantScreen
-import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.InventoryScreen
 import com.example.ui.screens.ProductDetailScreen
@@ -121,9 +117,6 @@ import com.example.ui.theme.BaytiStockTheme
 import com.example.ui.theme.LocalBaytiColors
 import com.example.ui.viewmodel.BaytiViewModel
 import com.example.util.LOCAL_USER_ID
-import com.example.util.NetworkUtils
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.launch
 
 const val ROUTE_HOME = "home"
 const val ROUTE_INVENTORY = "inventory"
@@ -162,62 +155,34 @@ fun BaytiApp() {
     val context = LocalContext.current
     val appContext = context.applicationContext
     val settingsStore = remember(appContext) { SettingsStore(appContext) }
-    val preAuthPrefs by settingsStore.prefsFlow.collectAsStateWithLifecycle(initialValue = UserPrefs())
-    val scope = rememberCoroutineScope()
-
-    val firebaseAuth = remember(appContext) { getFirebaseAuthOrNull(appContext) }
-    val isFirebaseConfigured = remember(appContext, firebaseAuth) {
-        firebaseAuth != null && resolveDefaultWebClientId(appContext) != null
-    }
-    val currentUser by remember(firebaseAuth) {
-        firebaseAuth?.authStateFlow() ?: flowOf(null)
-    }.collectAsStateWithLifecycle(initialValue = firebaseAuth?.currentUser)
+    val prefs by settingsStore.prefsFlow.collectAsStateWithLifecycle(initialValue = UserPrefs())
 
     BaytiStockTheme(
-        themeMode = preAuthPrefs.themeMode,
-        isArabic = preAuthPrefs.isArabic,
+        themeMode = prefs.themeMode,
+        isArabic = prefs.isArabic,
     ) {
-        val user = currentUser
-        val isSignedIn = user != null
-        if (!isSignedIn && !preAuthPrefs.offlineModeStarted) {
-            AuthScreen(
-                isArabic = preAuthPrefs.isArabic,
-                isFirebaseConfigured = isFirebaseConfigured,
-                onToggleLanguage = { lang -> scope.launch { settingsStore.setLanguage(lang) } },
-                onStartOffline = { scope.launch { settingsStore.setOfflineModeStarted(true) } },
-                onSignedIn = { /* authStateFlow switches automatically */ },
-            )
-        } else {
-            val sessionKey = user?.uid ?: LOCAL_USER_ID
-            // Re-scope ViewModel & Room/Firestore listeners per active session (local offline or Google UID)
-            key(sessionKey) {
-                val vm: BaytiViewModel = viewModel(
-                    key = sessionKey,
-                    factory = viewModelFactory {
-                        initializer {
-                            val localDb = BaytiDatabase.getInstance(appContext)
-                            val hhRepo = HouseholdRepository(appContext, localDb)
-                            val invRepo = InventoryRepository(appContext, localDb)
-                            BaytiViewModel(
-                                householdRepo = hhRepo,
-                                inventoryRepo = invRepo,
-                                aiService = BaytiAiService(),
-                                barcodeRepo = BarcodeLookupRepository(),
-                                settingsStore = settingsStore,
-                                localDb = localDb,
-                                currentUserId = sessionKey,
-                                isLocalOfflineMode = !isSignedIn,
-                                isOnlineCheck = { NetworkUtils.isOnline(appContext) },
-                            )
-                        }
-                    },
-                )
-                AuthenticatedShell(
-                    viewModel = vm,
-                    isFirebaseConfigured = isFirebaseConfigured,
-                )
-            }
-        }
+        val vm: BaytiViewModel = viewModel(
+            key = LOCAL_USER_ID,
+            factory = viewModelFactory {
+                initializer {
+                    val localDb = BaytiDatabase.getInstance(appContext)
+                    val hhRepo = HouseholdRepository(appContext, localDb)
+                    val invRepo = InventoryRepository(appContext, localDb)
+                    BaytiViewModel(
+                        householdRepo = hhRepo,
+                        inventoryRepo = invRepo,
+                        aiService = BaytiAiService(),
+                        barcodeRepo = BarcodeLookupRepository(),
+                        settingsStore = settingsStore,
+                        localDb = localDb,
+                        currentUserId = LOCAL_USER_ID,
+                        isLocalOfflineMode = true,
+                        isOnlineCheck = { false },
+                    )
+                }
+            },
+        )
+        AuthenticatedShell(viewModel = vm)
     }
 }
 
@@ -225,7 +190,6 @@ fun BaytiApp() {
 @Composable
 private fun AuthenticatedShell(
     viewModel: BaytiViewModel,
-    isFirebaseConfigured: Boolean,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val isAr = state.isArabic
@@ -534,7 +498,6 @@ private fun AuthenticatedShell(
                             SettingsScreen(
                                 state = state,
                                 viewModel = viewModel,
-                                isFirebaseConfigured = isFirebaseConfigured,
                                 onBack = { navController.popBackStack() },
                             )
                         }
@@ -769,7 +732,7 @@ private fun MoreMenuSheetContent(
             icon = Icons.Rounded.Settings,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             title = if (isArabic) "الإعدادات والنسخ الاحتياطي" else "Settings & Backup",
-            subtitle = if (isArabic) "اللغة، العملة، المظهر، المزامنة الاختيارية" else "Language, currency, theme, optional sync",
+            subtitle = if (isArabic) "اللغة، العملة، المظهر، المنازل، النسخ الاحتياطي" else "Language, currency, theme, households, backup",
             onClick = onOpenSettings,
             tag = "more_settings",
         )
@@ -862,8 +825,8 @@ private fun QuickGuideSheetContent(
                     modifier = Modifier.size(22.dp),
                 )
                 Text(
-                    text = if (isArabic) "يعمل التطبيق بدون إنترنت وتحفظ بياناتك تلقائياً على جهازك. يمكنك ربط حساب Google اختيارياً من الإعدادات."
-                    else "Works offline with automatic on-device saving. You can optionally link Google later in Settings.",
+                    text = if (isArabic) "يعمل التطبيق بالكامل بدون إنترنت وبدون تسجيل دخول، وتحفظ جميع بياناتك بأمان على جهازك."
+                    else "Works completely offline with no sign-in required — all data is safely saved on your device.",
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )

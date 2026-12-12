@@ -62,7 +62,6 @@ import com.example.ui.theme.LocalBaytiColors
 import com.example.ui.viewmodel.AiTaskState
 import com.example.ui.viewmodel.BaytiUiState
 import com.example.ui.viewmodel.BaytiViewModel
-import com.example.util.NetworkUtils
 import com.example.util.SpeechCaptureController
 
 @Composable
@@ -75,7 +74,6 @@ fun AssistantScreen(
     val ext = LocalBaytiColors.current
     val context = LocalContext.current
     val listState = rememberLazyListState()
-    val isOnline = remember(state.messages.size, state.summaries.size) { NetworkUtils.isOnline(context) }
 
     var input by remember { mutableStateOf("") }
     var isListening by remember { mutableStateOf(false) }
@@ -156,13 +154,8 @@ fun AssistantScreen(
                         color = Color.White,
                     )
                     Text(
-                        text = if (!isOnline) {
-                            if (isAr) "وضع بدون إنترنت • إجابات فورية من مخزونك المحلي (${state.summaries.size} صنف)"
-                            else "Offline mode · Instant answers from local stock (${state.summaries.size} items)"
-                        } else {
-                            if (isAr) "يجيب من بيانات مخزونك الحقيقية (${state.summaries.size} صنف)"
-                            else "Grounded in your live inventory (${state.summaries.size} items)"
-                        },
+                        text = if (isAr) "يعمل بدون إنترنت • إجابات فورية من مخزونك (${state.summaries.size} صنف)"
+                        else "Works offline · Instant answers from your stock (${state.summaries.size} items)",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.88f),
                     )

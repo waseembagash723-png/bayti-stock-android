@@ -1206,8 +1206,13 @@ class BaytiViewModel(
             _state.update { it.copy(isBusy = true) }
             val r = householdRepo.deleteUserProfileAndData(s.households)
             _state.update { it.copy(isBusy = false) }
-            r.onSuccess { onComplete() }
-                .onFailure { showMessage(it.localizedMessage ?: "Account deletion failed (try re-signing in)") }
+            r.onSuccess {
+                if (isLocalOfflineMode) {
+                    observedHouseholdId = null
+                    bootstrapSession()
+                }
+                onComplete()
+            }.onFailure { showMessage(it.localizedMessage ?: "Account deletion failed (try re-signing in)") }
         }
     }
 }

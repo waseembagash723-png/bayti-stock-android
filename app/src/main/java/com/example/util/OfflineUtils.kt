@@ -82,19 +82,25 @@ object LocalOfflineEngine {
             .replace(Regex("^(عندي|لدي|اشتريت|أضف|اضف|يوجد|فيه|في البيت|استهلكت|استخدمت|أخذت|اخذت|سحبت|طبخت|خلص|نفد|انتهى|bought|added|used|have)\\s+"), "")
             .trim()
 
-        // Spoken duals/fractions
+        // Spoken duals/fractions & number words
         var detectedQty: Double? = null
         val spokenPairs = listOf(
             "واحد ونص" to 1.5, "واحد ونصف" to 1.5,
             "اثنين ونص" to 2.5, "اثنين ونصف" to 2.5,
             "ثلاثة أرباع" to 0.75, "ثلاثة ارباع" to 0.75,
             "كيسين" to 2.0, "علبتين" to 2.0, "عبوتين" to 2.0, "كرتونين" to 2.0, "لترين" to 2.0, "كيلوين" to 2.0, "حبتين" to 2.0,
+            "خمسين" to 50.0, "خمسون" to 50.0, "أربعين" to 40.0, "اربعين" to 40.0,
+            "ثلاثين" to 30.0, "ثلاثون" to 30.0, "عشرين" to 20.0, "عشرون" to 20.0,
             "نصف" to 0.5, "نص" to 0.5, "ربع" to 0.25, "ثلث" to 0.33,
-            "عشرة" to 10.0, "خمسة" to 5.0, "خمس" to 5.0, "أربع" to 4.0, "اربع" to 4.0, "ثلاث" to 3.0, "ثلاثة" to 3.0,
+            "عشرة" to 10.0, "عشر" to 10.0, "خمسة" to 5.0, "خمس" to 5.0,
+            "أربعة" to 4.0, "أربع" to 4.0, "اربع" to 4.0, "ثلاثة" to 3.0, "ثلاث" to 3.0,
         )
         for ((phrase, value) in spokenPairs) {
             if (working.contains(phrase)) {
                 detectedQty = value
+                if (phrase !in listOf("كيسين", "علبتين", "عبوتين", "كرتونين", "لترين", "كيلوين", "حبتين")) {
+                    working = working.replace(phrase, " ").trim()
+                }
                 break
             }
         }

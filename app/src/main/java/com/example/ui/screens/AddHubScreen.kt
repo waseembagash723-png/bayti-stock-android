@@ -307,7 +307,7 @@ fun AddHubScreen(
                                 )
                                 Spacer(Modifier.width(7.dp))
                                 Text(
-                                    text = if (isAr) "تسجيل شامل ذكي (عدة منتجات في رسالة واحدة)" else "Smart Bulk AI Entry (multiple items at once)",
+                                    text = if (isAr) "إضافة عدة منتجات دفعة واحدة (بدون إنترنت)" else "Quick Bulk Entry (multiple items offline)",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = if (activeMode == AddStartMode.BULK) Color.White else MaterialTheme.colorScheme.onPrimaryContainer,
                                     maxLines = 1,
@@ -488,10 +488,10 @@ private fun BulkTextEntryCard(
     onAnalyze: () -> Unit,
 ) {
     val ext = LocalBaytiColors.current
-    val sampleAddAr = "عندي في البيت كيس أرز خمسين كيلو، وكيس سكر عشرة كيلو، وكيس دقيق خمسة كيلو، وعبوتين زيت نباتي كل عبوة لتر."
-    val sampleAddEn = "I have a 50 kg bag of rice, 10 kg sugar, 5 kg flour, and 2 bottles of cooking oil 1 liter each."
-    val sampleConsumeAr = "استهلكنا اليوم كيلو ونصف أرز ومئتين مل زيت"
-    val sampleConsumeEn = "Today we used 1.5 kg rice and 200 ml cooking oil"
+    val sampleAddAr = "50 كيلو أرز، 10 كيلو سكر، 5 كيلو دقيق، 2 لتر زيت نباتي"
+    val sampleAddEn = "50 kg rice, 10 kg sugar, 5 kg flour, 2 L cooking oil"
+    val sampleConsumeAr = "استهلكت اليوم 1.5 كيلو أرز، 200 مل زيت"
+    val sampleConsumeEn = "Used 1.5 kg rice, 200 ml cooking oil"
 
     BaytiCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -568,7 +568,7 @@ private fun BulkTextEntryCard(
                 if (aiState is AiTaskState.Loading) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
-                    Text(if (isArabic) "جارٍ التحليل بالذكاء الاصطناعي..." else "Analyzing with AI...", color = Color.White)
+                    Text(if (isArabic) "جارٍ استخراج المنتجات..." else "Extracting products...", color = Color.White)
                 } else {
                     Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = ext.goldBright)
                     Spacer(Modifier.width(8.dp))
