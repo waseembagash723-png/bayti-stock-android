@@ -118,6 +118,7 @@ import com.example.ui.theme.BaytiStockTheme
 import com.example.ui.theme.LocalBaytiColors
 import com.example.ui.viewmodel.BaytiViewModel
 import com.example.util.LOCAL_USER_ID
+import com.startapp.sdk.adsbase.StartAppAd
 
 const val ROUTE_HOME = "home"
 const val ROUTE_INVENTORY = "inventory"
@@ -195,9 +196,42 @@ private fun AuthenticatedShell(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val isAr = state.isArabic
     val ext = LocalBaytiColors.current
+    val context = LocalContext.current
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
+
+    val interstitialAd = remember(context) { runCatching { StartAppAd(context) }.getOrNull() }
+    var lastObservedRoute by remember { mutableStateOf<String?>(null) }
+    var routeTransitionCount by remember { mutableStateOf(0) }
+    var lastInterstitialShownAtMs by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(interstitialAd) {
+        runCatching { interstitialAd?.loadAd() }
+    }
+
+    LaunchedEffect(currentRoute) {
+        val route = currentRoute ?: return@LaunchedEffect
+        val prev = lastObservedRoute
+        if (prev == null) {
+            lastObservedRoute = route
+            return@LaunchedEffect
+        }
+        if (route != prev) {
+            lastObservedRoute = route
+            routeTransitionCount += 1
+            val now = System.currentTimeMillis()
+            val elapsedSinceLastAd = now - lastInterstitialShownAtMs
+            if (routeTransitionCount >= 3 && elapsedSinceLastAd >= 60_000L) {
+                routeTransitionCount = 0
+                lastInterstitialShownAtMs = now
+                runCatching {
+                    interstitialAd?.showAd()
+                    interstitialAd?.loadAd()
+                }
+            }
+        }
+    }
 
     var inventoryInitialCat by remember { mutableStateOf<String?>(null) }
     var addInitialMode by remember { mutableStateOf(AddStartMode.MANUAL) }

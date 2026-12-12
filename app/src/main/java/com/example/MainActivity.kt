@@ -46,6 +46,9 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.navigation.BaytiApp
 import com.example.ui.theme.BaytiStockTheme
 import com.example.ui.theme.LocalBaytiColors
+import com.startapp.sdk.ads.splash.SplashConfig
+import com.startapp.sdk.adsbase.AutoInterstitialPreferences
+import com.startapp.sdk.adsbase.StartAppAd
 import com.startapp.sdk.adsbase.StartAppSDK
 
 private const val CRASH_PREFS = "bayti_debug_crash_prefs"
@@ -74,8 +77,22 @@ class MainActivity : ComponentActivity() {
         }
 
         runCatching {
-            StartAppSDK.setTestAdsEnabled(BuildConfig.DEBUG)
+            StartAppSDK.setTestAdsEnabled(false)
             StartAppSDK.init(this, STARTIO_APP_ID, true)
+            StartAppAd.enableAutoInterstitial()
+            StartAppAd.setAutoInterstitialPreferences(
+                AutoInterstitialPreferences()
+                    .setSecondsBetweenAds(60)
+                    .setActivitiesBetweenAds(3),
+            )
+            StartAppAd.showSplash(
+                this,
+                savedInstanceState,
+                SplashConfig()
+                    .setAppName(getString(R.string.app_name))
+                    .setLogo(R.drawable.img_brand_mark)
+                    .setOrientation(SplashConfig.Orientation.PORTRAIT),
+            )
         }.onFailure { err ->
             Log.w("MainActivity", "StartAppSDK init skipped: ${err.message}")
         }
