@@ -102,6 +102,7 @@ import com.example.data.repository.InventoryRepository
 import com.example.domain.model.ShoppingStatus
 import com.example.ui.components.BaytiBrandEmblem
 import com.example.ui.components.EmeraldGradientButton
+import com.example.ui.components.StartIoBannerAd
 import com.example.ui.screens.AddHubScreen
 import com.example.ui.screens.AddStartMode
 import com.example.ui.screens.AlertsScreen
@@ -284,6 +285,7 @@ private fun AuthenticatedShell(
                             .fillMaxWidth()
                             .background(MaterialTheme.colorScheme.surface),
                     ) {
+                        StartIoBannerAd()
                         HorizontalDivider(thickness = 1.dp, color = ext.cardBorder.copy(alpha = 0.75f))
                         NavigationBar(
                             containerColor = MaterialTheme.colorScheme.surface,

@@ -46,9 +46,11 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.navigation.BaytiApp
 import com.example.ui.theme.BaytiStockTheme
 import com.example.ui.theme.LocalBaytiColors
+import com.startapp.sdk.adsbase.StartAppSDK
 
 private const val CRASH_PREFS = "bayti_debug_crash_prefs"
 private const val KEY_LAST_CRASH = "last_crash_trace"
+private const val STARTIO_APP_ID = "211620115"
 
 class MainActivity : ComponentActivity() {
 
@@ -69,6 +71,13 @@ class MainActivity : ComponentActivity() {
             )
         }.onFailure { err ->
             Log.w("MainActivity", "enableEdgeToEdge fallback: ${err.message}")
+        }
+
+        runCatching {
+            StartAppSDK.setTestAdsEnabled(BuildConfig.DEBUG)
+            StartAppSDK.init(this, STARTIO_APP_ID, true)
+        }.onFailure { err ->
+            Log.w("MainActivity", "StartAppSDK init skipped: ${err.message}")
         }
 
         val previousCrash = if (BuildConfig.DEBUG) consumeSavedCrash(applicationContext) else null

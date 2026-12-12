@@ -5,6 +5,7 @@
     <!-- Install-time normal permissions -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
 
     <!-- Runtime permissions (requested explicitly in Compose before use) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -52,6 +53,10 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <meta-data
+            android:name="com.startapp.sdk.APPLICATION_ID"
+            android:value="211620115" />
 
     </application>
 
