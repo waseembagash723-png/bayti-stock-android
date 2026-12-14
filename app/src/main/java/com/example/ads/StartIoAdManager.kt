@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import com.example.R
@@ -18,7 +19,6 @@ import com.startapp.sdk.adsbase.adlisteners.AdEventListener
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlin.random.Random
 
 object StartIoAdManager {
     private const val TAG = "StartIoAds"
@@ -33,7 +33,30 @@ object StartIoAdManager {
     @Volatile
     private var initStarted = false
 
+    fun isAndroidEmulator(): Boolean {
+        val brand = Build.BRAND.orEmpty()
+        val device = Build.DEVICE.orEmpty()
+        val fingerprint = Build.FINGERPRINT.orEmpty()
+        val hardware = Build.HARDWARE.orEmpty()
+        val model = Build.MODEL.orEmpty()
+        val manufacturer = Build.MANUFACTURER.orEmpty()
+        val product = Build.PRODUCT.orEmpty()
+        return (brand.startsWith("generic") && device.startsWith("generic")) ||
+            fingerprint.startsWith("generic") ||
+            fingerprint.startsWith("unknown") ||
+            hardware.contains("goldfish") ||
+            hardware.contains("ranchu") ||
+            model.contains("google_sdk") ||
+            model.contains("Emulator") ||
+            model.contains("Android SDK built for x86") ||
+            manufacturer.contains("Genymotion") ||
+            product.contains("sdk_gphone") ||
+            product.contains("emulator") ||
+            product.contains("simulator")
+    }
+
     fun initializeLive(activity: Activity, savedInstanceState: Bundle?) {
+        val onEmulator = isAndroidEmulator()
         runCatching {
             // Ensure test ads are strictly disabled for live ad delivery
             StartAppSDK.setTestAdsEnabled(false)
@@ -49,7 +72,7 @@ object StartIoAdManager {
             if (!initStarted) {
                 initStarted = true
                 StartAppSDK.initParams(activity.applicationContext, APP_ID)
-                    .setReturnAdsEnabled(true)
+                    .setReturnAdsEnabled(!onEmulator)
                     .setCallback {
                         _isInitialized.value = true
                         Log.d(TAG, "Start.io SDK initialized (live App ID=$APP_ID)")
@@ -57,6 +80,11 @@ object StartIoAdManager {
                     .init()
             } else {
                 _isInitialized.value = true
+            }
+
+            if (onEmulator) {
+                Log.d(TAG, "Emulator detected; skipping Start.io live ad requests to prevent NO FILL")
+                return
             }
 
             StartAppAd.enableAutoInterstitial()
@@ -95,23 +123,28 @@ object StartIoAdManager {
     }.getOrDefault(false)
 
     /**
-     * Returns true ~50% of eligible navigation windows (when online and cooldown has elapsed)
-     * so live web ads appear at a balanced 50% frequency without blocking app usability.
+     * Returns true on a deterministic 50% schedule (or custom roll < 0.5f) when online,
+     * after at least 2 transitions and cooldown elapsed, so ads appear reliably 50% of cycles.
      */
     fun shouldShowDirectWebAd(
         hasNetwork: Boolean,
         transitionsSinceCheck: Int,
         elapsedSinceLastAdMs: Long,
-        roll: Float = Random.nextFloat(),
+        eligibleCycleIndex: Int = 0,
+        roll: Float? = null,
     ): Boolean {
         if (!hasNetwork) return false
         if (transitionsSinceCheck < 2) return false
         if (elapsedSinceLastAdMs < WEB_AD_MIN_COOLDOWN_MS) return false
-        return roll < WEB_AD_DISPLAY_PROBABILITY
+        return if (roll != null) {
+            roll < WEB_AD_DISPLAY_PROBABILITY
+        } else {
+            eligibleCycleIndex % 2 == 0
+        }
     }
 
     fun preloadInterstitial(context: Context, ad: StartAppAd?, onLoaded: (() -> Unit)? = null) {
-        if (ad == null || !hasNetworkConnection(context)) return
+        if (ad == null || isAndroidEmulator() || !hasNetworkConnection(context)) return
         runCatching {
             ad.loadAd(
                 object : AdEventListener {

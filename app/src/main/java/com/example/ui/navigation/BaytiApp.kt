@@ -211,9 +211,18 @@ private fun AuthenticatedShell(
     var lastObservedRoute by remember { mutableStateOf<String?>(null) }
     var routeTransitionCount by remember { mutableStateOf(0) }
     var webAdTransitionCount by remember { mutableStateOf(0) }
-    // Allow first eligible ad check after ~10s of active usage instead of waiting a full 30-60s
-    var lastInterstitialShownAtMs by remember { mutableStateOf(System.currentTimeMillis() - 20_000L) }
+    var eligibleAdCycleIndex by remember { mutableStateOf(0) }
+    var lastInterstitialShownAtMs by remember { mutableStateOf(System.currentTimeMillis()) }
     var showDirectWebAd by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        delay(1500)
+        if (StartIoAdManager.hasNetworkConnection(interstitialHost)) {
+            lastInterstitialShownAtMs = System.currentTimeMillis()
+            eligibleAdCycleIndex = 1
+            showDirectWebAd = true
+        }
+    }
 
     LaunchedEffect(isSdkReady, interstitialAd) {
         if (isSdkReady && interstitialAd != null) {
@@ -246,13 +255,15 @@ private fun AuthenticatedShell(
                 }
             }
 
-            if (!showDirectWebAd && webAdTransitionCount >= 2) {
+            if (!showDirectWebAd && webAdTransitionCount >= 2 && elapsedSinceLastAd >= StartIoAdManager.WEB_AD_MIN_COOLDOWN_MS) {
                 val hasNetwork = StartIoAdManager.hasNetworkConnection(interstitialHost)
                 val shouldShow = StartIoAdManager.shouldShowDirectWebAd(
                     hasNetwork = hasNetwork,
                     transitionsSinceCheck = webAdTransitionCount,
                     elapsedSinceLastAdMs = elapsedSinceLastAd,
+                    eligibleCycleIndex = eligibleAdCycleIndex,
                 )
+                eligibleAdCycleIndex += 1
                 webAdTransitionCount = 0
                 if (shouldShow) {
                     lastInterstitialShownAtMs = now

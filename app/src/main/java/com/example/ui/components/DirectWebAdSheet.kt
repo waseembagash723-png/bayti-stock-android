@@ -3,8 +3,10 @@ package com.example.ui.components
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
+import android.os.Message
 import android.util.Log
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -29,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -36,6 +39,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -57,7 +61,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 
 /**
  * Displays the user's live direct ad URL in a visible, clearly-labeled 50%-height
- * bottom sheet with a clear Close button and hardened WebView navigation guards.
+ * bottom sheet with a clear Close button, mobile browser compatibility, and WebView guards.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
@@ -71,6 +75,7 @@ fun DirectWebAdSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var loadProgress by remember { mutableIntStateOf(0) }
     var hasLoadError by remember { mutableStateOf(false) }
+    var reloadTrigger by remember { mutableIntStateOf(0) }
     var activeWebView by remember { mutableStateOf<WebView?>(null) }
 
     DisposableEffect(Unit) {
@@ -121,7 +126,7 @@ fun DirectWebAdSheet(
                         )
                     }
                     Text(
-                        text = if (isArabic) "محتوى إعلاني" else "Sponsored",
+                        text = if (isArabic) "محتوى إعلاني مباشر" else "Sponsored",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -189,6 +194,23 @@ fun DirectWebAdSheet(
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = {
+                                hasLoadError = false
+                                loadProgress = 0
+                                reloadTrigger += 1
+                                activeWebView?.loadUrl(adUrl)
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (isArabic) "إعادة المحاولة" else "Retry")
+                        }
                     }
                 } else {
                     AndroidView(
@@ -201,18 +223,43 @@ fun DirectWebAdSheet(
                                     ViewGroup.LayoutParams.MATCH_PARENT,
                                     ViewGroup.LayoutParams.MATCH_PARENT,
                                 )
+                                runCatching {
+                                    CookieManager.getInstance().setAcceptCookie(true)
+                                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                                }
                                 settings.apply {
                                     javaScriptEnabled = true
                                     domStorageEnabled = true
+                                    databaseEnabled = true
+                                    useWideViewPort = true
+                                    loadWithOverviewMode = true
                                     loadsImagesAutomatically = true
+                                    javaScriptCanOpenWindowsAutomatically = false
                                     mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                                     allowFileAccess = false
                                     allowContentAccess = false
-                                    setSupportMultipleWindows(false)
+                                    setSupportMultipleWindows(true)
+                                    userAgentString = userAgentString.replace("; wv", "")
                                 }
                                 webChromeClient = object : WebChromeClient() {
                                     override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                         loadProgress = newProgress
+                                    }
+
+                                    override fun onCreateWindow(
+                                        view: WebView?,
+                                        isDialog: Boolean,
+                                        isUserGesture: Boolean,
+                                        resultMsg: Message?,
+                                    ): Boolean {
+                                        if (!isUserGesture) return false
+                                        val hitUrl = view?.hitTestResult?.extra
+                                        if (!hitUrl.isNullOrBlank() &&
+                                            (hitUrl.startsWith("https://") || hitUrl.startsWith("http://"))
+                                        ) {
+                                            view.loadUrl(hitUrl)
+                                        }
+                                        return false
                                     }
                                 }
                                 webViewClient = object : WebViewClient() {
@@ -225,7 +272,6 @@ fun DirectWebAdSheet(
                                         if (scheme == "https" || scheme == "http") {
                                             return false
                                         }
-                                        // Only honor external market/intent schemes if triggered by explicit user tap
                                         if (request.hasGesture() && (scheme == "market" || scheme == "intent")) {
                                             runCatching {
                                                 val intent = Intent(Intent.ACTION_VIEW, uri).apply {
@@ -250,6 +296,11 @@ fun DirectWebAdSheet(
                                 }
                                 activeWebView = this
                                 loadUrl(adUrl)
+                            }
+                        },
+                        update = { view ->
+                            if (reloadTrigger > 0 && view.url.isNullOrBlank()) {
+                                view.loadUrl(adUrl)
                             }
                         },
                     )

@@ -40,6 +40,7 @@ fun StartIoBannerAd(
     val localContext = LocalContext.current
     val isSdkReady by StartIoAdManager.isInitialized.collectAsStateWithLifecycle()
     val hasNetwork = remember(localContext) { StartIoAdManager.hasNetworkConnection(localContext) }
+    val isEmulator = remember { StartIoAdManager.isAndroidEmulator() }
     var hasLoadedAd by remember { mutableStateOf(false) }
     var sdkFailedToInstantiate by remember { mutableStateOf(false) }
 
@@ -48,7 +49,7 @@ fun StartIoBannerAd(
         StartIoAdManager.markReadyFallback()
     }
 
-    if (!isSdkReady || !hasNetwork || sdkFailedToInstantiate) return
+    if (isEmulator || !isSdkReady || !hasNetwork || sdkFailedToInstantiate) return
 
     Box(
         modifier = modifier

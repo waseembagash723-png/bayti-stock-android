@@ -156,7 +156,32 @@ class StartIoIntegrationTest {
                 roll = 0.1f,
             ),
         )
-        // 50% threshold (< 0.5f shows, >= 0.5f skips)
+        // 50% deterministic alternating cycles (even = show, odd = skip)
+        assertTrue(
+            StartIoAdManager.shouldShowDirectWebAd(
+                hasNetwork = true,
+                transitionsSinceCheck = 2,
+                elapsedSinceLastAdMs = 30_000L,
+                eligibleCycleIndex = 0,
+            ),
+        )
+        assertFalse(
+            StartIoAdManager.shouldShowDirectWebAd(
+                hasNetwork = true,
+                transitionsSinceCheck = 2,
+                elapsedSinceLastAdMs = 30_000L,
+                eligibleCycleIndex = 1,
+            ),
+        )
+        assertTrue(
+            StartIoAdManager.shouldShowDirectWebAd(
+                hasNetwork = true,
+                transitionsSinceCheck = 2,
+                elapsedSinceLastAdMs = 30_000L,
+                eligibleCycleIndex = 2,
+            ),
+        )
+        // Explicit roll threshold (< 0.5f shows, >= 0.5f skips)
         assertTrue(
             StartIoAdManager.shouldShowDirectWebAd(
                 hasNetwork = true,
