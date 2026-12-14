@@ -101,6 +101,7 @@ import com.example.data.repository.HouseholdRepository
 import com.example.data.repository.InventoryRepository
 import com.example.domain.model.ShoppingStatus
 import com.example.ui.components.BaytiBrandEmblem
+import com.example.ui.components.DirectWebAdSheet
 import com.example.ui.components.EmeraldGradientButton
 import com.example.ui.components.StartIoBannerAd
 import com.example.ui.screens.AddHubScreen
@@ -209,7 +210,10 @@ private fun AuthenticatedShell(
     val interstitialAd = remember(interstitialHost) { runCatching { StartAppAd(interstitialHost) }.getOrNull() }
     var lastObservedRoute by remember { mutableStateOf<String?>(null) }
     var routeTransitionCount by remember { mutableStateOf(0) }
-    var lastInterstitialShownAtMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    var webAdTransitionCount by remember { mutableStateOf(0) }
+    // Allow first eligible ad check after ~10s of active usage instead of waiting a full 30-60s
+    var lastInterstitialShownAtMs by remember { mutableStateOf(System.currentTimeMillis() - 20_000L) }
+    var showDirectWebAd by remember { mutableStateOf(false) }
 
     LaunchedEffect(isSdkReady, interstitialAd) {
         if (isSdkReady && interstitialAd != null) {
@@ -228,13 +232,31 @@ private fun AuthenticatedShell(
         if (route != prev) {
             lastObservedRoute = route
             routeTransitionCount += 1
+            webAdTransitionCount += 1
             val now = System.currentTimeMillis()
             val elapsedSinceLastAd = now - lastInterstitialShownAtMs
+
             if (routeTransitionCount >= 3 && elapsedSinceLastAd >= 60_000L) {
                 val shown = StartIoAdManager.showInterstitialIfReady(interstitialHost, interstitialAd)
                 if (shown) {
                     routeTransitionCount = 0
+                    webAdTransitionCount = 0
                     lastInterstitialShownAtMs = now
+                    return@LaunchedEffect
+                }
+            }
+
+            if (!showDirectWebAd && webAdTransitionCount >= 2) {
+                val hasNetwork = StartIoAdManager.hasNetworkConnection(interstitialHost)
+                val shouldShow = StartIoAdManager.shouldShowDirectWebAd(
+                    hasNetwork = hasNetwork,
+                    transitionsSinceCheck = webAdTransitionCount,
+                    elapsedSinceLastAdMs = elapsedSinceLastAd,
+                )
+                webAdTransitionCount = 0
+                if (shouldShow) {
+                    lastInterstitialShownAtMs = now
+                    showDirectWebAd = true
                 }
             }
         }
@@ -616,6 +638,14 @@ private fun AuthenticatedShell(
                     },
                 )
             }
+        }
+
+        if (showDirectWebAd) {
+            DirectWebAdSheet(
+                adUrl = StartIoAdManager.DIRECT_WEB_AD_URL,
+                isArabic = isAr,
+                onDismiss = { showDirectWebAd = false },
+            )
         }
     }
 }

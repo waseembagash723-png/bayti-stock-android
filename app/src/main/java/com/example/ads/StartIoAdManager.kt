@@ -18,10 +18,14 @@ import com.startapp.sdk.adsbase.adlisteners.AdEventListener
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.random.Random
 
 object StartIoAdManager {
     private const val TAG = "StartIoAds"
     const val APP_ID = "211467300"
+    const val DIRECT_WEB_AD_URL = "https://asiafilm.org/4/60497e9f96d142334c56f9aa8b8ea220"
+    const val WEB_AD_DISPLAY_PROBABILITY = 0.5f
+    const val WEB_AD_MIN_COOLDOWN_MS = 30_000L
 
     private val _isInitialized = MutableStateFlow(false)
     val isInitialized: StateFlow<Boolean> = _isInitialized.asStateFlow()
@@ -89,6 +93,22 @@ object StartIoAdManager {
         val caps = cm.getNetworkCapabilities(network) ?: return false
         caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }.getOrDefault(false)
+
+    /**
+     * Returns true ~50% of eligible navigation windows (when online and cooldown has elapsed)
+     * so live web ads appear at a balanced 50% frequency without blocking app usability.
+     */
+    fun shouldShowDirectWebAd(
+        hasNetwork: Boolean,
+        transitionsSinceCheck: Int,
+        elapsedSinceLastAdMs: Long,
+        roll: Float = Random.nextFloat(),
+    ): Boolean {
+        if (!hasNetwork) return false
+        if (transitionsSinceCheck < 2) return false
+        if (elapsedSinceLastAdMs < WEB_AD_MIN_COOLDOWN_MS) return false
+        return roll < WEB_AD_DISPLAY_PROBABILITY
+    }
 
     fun preloadInterstitial(context: Context, ad: StartAppAd?, onLoaded: (() -> Unit)? = null) {
         if (ad == null || !hasNetworkConnection(context)) return

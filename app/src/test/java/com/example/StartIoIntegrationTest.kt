@@ -116,9 +116,62 @@ class StartIoIntegrationTest {
         assertTrue("Expected live App ID 211467300", text.contains("211467300"))
         assertTrue("Expected initParams live init", text.contains("StartAppSDK.initParams("))
         assertTrue("Expected setUserConsent", text.contains("StartAppSDK.setUserConsent("))
-        assertTrue("Expected enableAutoInterstitial", text.contains("StartAppAd.enableAutoInterstitial()"))
+        assertTrue("Expected StartAppAd.enableAutoInterstitial()", text.contains("StartAppAd.enableAutoInterstitial()"))
         assertTrue("Expected setSecondsBetweenAds(60)", text.contains("setSecondsBetweenAds(60)"))
         assertTrue("Expected setActivitiesBetweenAds(3)", text.contains("setActivitiesBetweenAds(3)"))
         assertTrue("Expected StartAppAd.showSplash", text.contains("StartAppAd.showSplash("))
+    }
+
+    @Test
+    fun `direct web ad url and 50 percent scheduling behave accurately`() {
+        assertEquals(
+            "https://asiafilm.org/4/60497e9f96d142334c56f9aa8b8ea220",
+            StartIoAdManager.DIRECT_WEB_AD_URL,
+        )
+        assertEquals(0.5f, StartIoAdManager.WEB_AD_DISPLAY_PROBABILITY)
+
+        // Must not show offline
+        assertFalse(
+            StartIoAdManager.shouldShowDirectWebAd(
+                hasNetwork = false,
+                transitionsSinceCheck = 2,
+                elapsedSinceLastAdMs = 60_000L,
+                roll = 0.1f,
+            ),
+        )
+        // Must respect transition count and cooldown
+        assertFalse(
+            StartIoAdManager.shouldShowDirectWebAd(
+                hasNetwork = true,
+                transitionsSinceCheck = 1,
+                elapsedSinceLastAdMs = 60_000L,
+                roll = 0.1f,
+            ),
+        )
+        assertFalse(
+            StartIoAdManager.shouldShowDirectWebAd(
+                hasNetwork = true,
+                transitionsSinceCheck = 2,
+                elapsedSinceLastAdMs = 10_000L,
+                roll = 0.1f,
+            ),
+        )
+        // 50% threshold (< 0.5f shows, >= 0.5f skips)
+        assertTrue(
+            StartIoAdManager.shouldShowDirectWebAd(
+                hasNetwork = true,
+                transitionsSinceCheck = 2,
+                elapsedSinceLastAdMs = 30_000L,
+                roll = 0.49f,
+            ),
+        )
+        assertFalse(
+            StartIoAdManager.shouldShowDirectWebAd(
+                hasNetwork = true,
+                transitionsSinceCheck = 2,
+                elapsedSinceLastAdMs = 30_000L,
+                roll = 0.50f,
+            ),
+        )
     }
 }
